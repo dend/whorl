@@ -15,60 +15,45 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Extract version from tag
-        id: version
-        run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+      # Values from the push (tag name, commit subjects) reach the scripts only
+      # through environment variables, never through ${{ }} expressions inside
+      # run:, where they would be pasted into the shell code itself.
 
       - name: Verify manifest version matches tag
+        env:
+          TAG_VERSION: ${{ github.ref_name }}
         run: |
           MANIFEST_VERSION=$(grep -o '"version":\s*"[^"]*"' src/manifest.json | cut -d'"' -f4)
-          TAG_VERSION="${{ steps.version.outputs.VERSION }}"
           if [ "$MANIFEST_VERSION" != "$TAG_VERSION" ]; then
             echo "Error: manifest.json version ($MANIFEST_VERSION) does not match tag ($TAG_VERSION)"
             exit 1
           fi
           echo "Version verified: $TAG_VERSION"
 
-      - name: Get previous tag
-        id: prev_tag
-        run: |
-          PREV_TAG=$(git tag --sort=-version:refname | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sed -n '2p')
-          if [ -z "$PREV_TAG" ]; then
-            echo "PREV_TAG=" >> $GITHUB_OUTPUT
-            echo "No previous tag found"
-          else
-            echo "PREV_TAG=$PREV_TAG" >> $GITHUB_OUTPUT
-            echo "Previous tag: $PREV_TAG"
-          fi
-
-      - name: Get commits since last release
-        id: commits
-        run: |
-          if [ -z "${{ steps.prev_tag.outputs.PREV_TAG }}" ]; then
-            COMMITS=$(git log --pretty=format:"- %s (%h)" HEAD)
-          else
-            COMMITS=$(git log --pretty=format:"- %s (%h)" ${{ steps.prev_tag.outputs.PREV_TAG }}..HEAD)
-          fi
-          echo "COMMITS<<EOF" >> $GITHUB_OUTPUT
-          echo "$COMMITS" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
-
       - name: Build XPI package
-        run: |
-          ./scripts/package.sh
-          echo "XPI_NAME=whorl-${{ steps.version.outputs.VERSION }}.xpi" >> $GITHUB_ENV
+        run: ./scripts/package.sh
 
       - name: Create Release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
         run: |
-          gh release create "${{ steps.version.outputs.VERSION }}" \
-            --title "Whorl ${{ steps.version.outputs.VERSION }}" \
-            --notes "See the [changelog](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) for what changed.
+          PREV_TAG=$(git tag --sort=-version:refname | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sed -n '2p')
+          if [ -z "$PREV_TAG" ]; then
+            COMMITS=$(git log --pretty=format:"- %s (%h)" HEAD)
+          else
+            COMMITS=$(git log --pretty=format:"- %s (%h)" "$PREV_TAG..HEAD")
+          fi
+
+          NOTES_FILE=$(mktemp)
+          cat > "$NOTES_FILE" <<NOTES
+          See the [changelog](https://github.com/$REPOSITORY/blob/main/CHANGELOG.md) for what changed.
 
           ### Installation
           1. Download the \`.xpi\` file below.
@@ -79,5 +64,10 @@ jobs:
           Requires Thunderbird 128 or later.
 
           ### Commits
-          ${{ steps.commits.outputs.COMMITS }}" \
-            "dist/${{ env.XPI_NAME }}"
+          NOTES
+          printf '%s\n' "$COMMITS" >> "$NOTES_FILE"
+
+          gh release create "$VERSION" \
+            --title "Whorl $VERSION" \
+            --notes-file "$NOTES_FILE" \
+            "dist/whorl-$VERSION.xpi"
