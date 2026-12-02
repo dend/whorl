@@ -81,3 +81,67 @@ test("ensureRecipientInTo: quotes the name and moves the address out of CC", asy
   assert.deepEqual(plain(state.compose.to), ['"Novák, Jan" <jan@example.com>']);
   assert.deepEqual(plain(state.compose.cc), []);
 });
+
+// A card the way CardBook's "simpleMailRedirection.contacts" search returns it
+function cardBookCard(fn, addresses, extra = {}) {
+  return {
+    fn,
+    firstname: "",
+    lastname: "",
+    email: addresses.map((address) => [[address], ["TYPE=WORK"], "", []]),
+    emails: addresses.slice(0, 1),
+    isAList: false,
+    ...extra
+  };
+}
+
+test("getContacts: searches CardBook with the longest word and filters the rest", async () => {
+  const { state, send } = await loadBackground();
+  state.externalHandler = (extensionId, message) => {
+    assert.equal(extensionId, "cardbook@vigneau.philippe");
+    assert.equal(message.query, "simpleMailRedirection.contacts");
+    return [
+      cardBookCard("Jana Svobodová", ["jana@example.com", "svobodova@second.example"]),
+      cardBookCard("Petr Svoboda", ["petr@example.com"]),
+      cardBookCard("Team list", ["team@example.com"], { isAList: true })
+    ];
+  };
+  const result = await send({ type: "getContacts", query: "jan svob" });
+  assert.deepEqual(result, [
+    { name: "Jana Svobodová", email: "jana@example.com" },
+    { name: "Jana Svobodová", email: "svobodova@second.example" }
+  ]);
+  assert.equal(state.sentExternal.at(-1).message.search, "svob");
+});
+
+test("getContacts: CardBook is not asked for an empty query", async () => {
+  const { state, send } = await loadBackground();
+  state.externalHandler = () => [cardBookCard("Somebody", ["s@example.com"])];
+  assert.deepEqual(await send({ type: "getContacts", query: "" }), []);
+  assert.equal(state.sentExternal.length, 0);
+});
+
+test("getContacts: works without CardBook, and with the CardBook source switched off", async () => {
+  const { send } = await loadBackground({ localContacts: people });
+  assert.deepEqual(await send({ type: "getContacts", query: "ivan" }), [{ name: "Ivan Ivanov", email: "ivan@example.com" }]);
+
+  const off = await loadBackground({ settings: { searchCardBook: false } });
+  off.state.externalHandler = () => [cardBookCard("Somebody", ["s@example.com"])];
+  assert.deepEqual(await off.send({ type: "getContacts", query: "some" }), []);
+  assert.equal(off.state.sentExternal.length, 0);
+});
+
+test("getContacts: malformed CardBook answers are ignored", async () => {
+  const { state, send } = await loadBackground();
+  state.externalHandler = () => [
+    null,
+    "card",
+    { fn: 42, email: "x@example.com" },
+    { fn: "Bad", email: [["not-an-array"], [[null]], [["a@b\r\nBcc: c@d"]]] },
+    { firstname: "First", lastname: "Last", email: [[["first@example.com"]]] }
+  ];
+  assert.deepEqual(await send({ type: "getContacts", query: "e" }), [{ name: "First Last", email: "first@example.com" }]);
+
+  state.externalHandler = () => false;
+  assert.deepEqual(await send({ type: "getContacts", query: "e" }), []);
+});

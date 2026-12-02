@@ -7,7 +7,8 @@ const {
   matchesQuery,
   matchRank,
   parseRecipient,
-  parseVCard
+  parseVCard,
+  queryTerms
 } = WhorlContacts;
 
 // Default settings
@@ -19,6 +20,7 @@ const DEFAULT_SETTINGS = {
   searchAddressBooks: true,
   searchRecipients: true,
   searchCustomContacts: true,
+  searchCardBook: true,
   triggerCharacter: "@"
 };
 
@@ -265,6 +267,79 @@ async function searchRemoteContacts(query) {
   return entriesFromContactNodes(nodes);
 }
 
+// CardBook (https://addons.thunderbird.net/thunderbird/addon/cardbook/) keeps
+// its contacts in its own storage, not in Thunderbird's address books, so the
+// addressBooks API does not see them. It answers searches from other add-ons
+// through runtime.onMessageExternal; "simpleMailRedirection.contacts" is the
+// search it offers to the Simple Mail Redirection add-on, and returns
+// CardBook's card objects.
+const CARDBOOK_ID = "cardbook@vigneau.philippe";
+
+/**
+ * Turn CardBook cards into {name, email} entries, one per address. The cards
+ * come from another add-on, so nothing about their shape is taken for granted.
+ */
+function entriesFromCardBookCards(cards) {
+  const entries = [];
+  if (!Array.isArray(cards)) return entries;
+
+  const text = (value) => (typeof value === "string" ? value : "");
+
+  for (const card of cards) {
+    if (!card || typeof card !== "object" || card.isAList) continue;
+
+    const name =
+      cleanHeaderText(text(card.fn)) ||
+      cleanHeaderText(`${text(card.firstname)} ${text(card.lastname)}`);
+
+    // card.email holds every address as [[value], [params], group, ...];
+    // card.emails holds only the preferred ones, as strings
+    const emails = [];
+    for (const entry of Array.isArray(card.email) ? card.email : []) {
+      if (Array.isArray(entry) && Array.isArray(entry[0])) {
+        emails.push(text(entry[0][0]));
+      }
+    }
+    for (const email of Array.isArray(card.emails) ? card.emails : []) {
+      emails.push(text(email));
+    }
+
+    for (const email of emails) {
+      const address = cleanHeaderText(email);
+      if (isValidAddress(address)) {
+        entries.push({ name, email: address });
+      }
+    }
+  }
+  return entries;
+}
+
+/**
+ * Search CardBook, if it is installed. CardBook matches one string against
+ * its own search index, so it gets the longest word of the query and Whorl
+ * applies the other words itself. Nothing is asked for an empty query: that
+ * would copy every card, photos included.
+ */
+async function searchCardBook(query) {
+  const terms = queryTerms(query);
+  if (!terms.length) {
+    return [];
+  }
+  const longest = terms.reduce((a, b) => (b.length > a.length ? b : a));
+
+  let cards;
+  try {
+    cards = await browser.runtime.sendMessage(CARDBOOK_ID, {
+      query: "simpleMailRedirection.contacts",
+      search: longest
+    });
+  } catch (e) {
+    // CardBook is not installed or not running
+    return [];
+  }
+  return entriesFromCardBookCards(cards);
+}
+
 // Recipient field priority used for sorting: to=0, cc=1, bcc=2, other=3
 const OTHER_SOURCE = 3;
 
@@ -331,6 +406,17 @@ async function getContactsForCompose(tabId, query) {
       }
     } catch (e) {
       console.error("Error searching remote address books:", e);
+    }
+  }
+
+  // Add CardBook contacts if enabled
+  if (settings.searchCardBook) {
+    try {
+      for (const entry of await searchCardBook(query)) {
+        addCandidate(entry, OTHER_SOURCE, 0);
+      }
+    } catch (e) {
+      console.error("Error searching CardBook:", e);
     }
   }
 

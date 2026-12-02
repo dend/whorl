@@ -13,7 +13,7 @@
 ## Features
 
 - Type `@` in the message body to get a list of matching contacts.
-- Contacts come from your address books, the message's current recipients, and a list of custom contacts you keep in the settings.
+- Contacts come from your address books, the message's current recipients, the [CardBook](https://addons.thunderbird.net/thunderbird/addon/cardbook/) add-on when it is installed, and a list of custom contacts you keep in the settings.
 - Every address of a contact is offered, not only the first two, and the search ignores case and diacritics: `@ruz` finds Růžička. Several words narrow the search down (`@jan nov`).
 - A blocklist keeps contacts out of the suggestions.
 - The trigger character can be changed from `@` to something else.
@@ -59,7 +59,7 @@ To open the settings, find Whorl in Add-ons and Themes and click Options, or rig
 - Trigger character (default `@`)
 - Maximum number of contacts in the list (default 10)
 - Whether mentioned contacts are added to the To field
-- Which sources to search: address books, current recipients, custom contacts
+- Which sources to search: address books, current recipients, CardBook, custom contacts
 - Custom contacts (name and email)
 - Blocklist entries, matched against names and email addresses
 
@@ -76,6 +76,15 @@ To open the settings, find Whorl in Add-ons and Themes and click Options, or rig
 - `addressBooks`: search your address books
 - `scripting`: add the autocomplete to compose windows
 - `storage`: save your settings
+
+## CardBook
+
+CardBook keeps its contacts in its own storage, which Thunderbird's address book
+API does not see. Whorl asks CardBook directly instead, through the
+search CardBook offers other add-ons (`simpleMailRedirection.contacts`). This
+needs no extra permission and does nothing when CardBook is not installed.
+CardBook is only asked once something has been typed after the trigger
+character, so a bare `@` lists recipients, address book and custom contacts.
 
 ## Building
 
