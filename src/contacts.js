@@ -267,6 +267,16 @@ const WhorlContacts = (() => {
     return false;
   }
 
+  // Where a mentioned contact goes: the To field, the Cc field, or nowhere
+  const RECIPIENT_FIELDS = Object.freeze(["to", "cc", "none"]);
+
+  /**
+   * Validate a stored recipient field setting, falling back to To
+   */
+  function resolveRecipientField(value) {
+    return RECIPIENT_FIELDS.includes(value) ? value : "to";
+  }
+
   return Object.freeze({
     cleanHeaderText,
     isValidAddress,
@@ -277,6 +287,8 @@ const WhorlContacts = (() => {
     queryTerms,
     matchesQuery,
     matchRank,
-    isBlocked
+    isBlocked,
+    RECIPIENT_FIELDS,
+    resolveRecipientField
   });
 })();

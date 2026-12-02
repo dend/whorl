@@ -38,8 +38,19 @@ function createFakeBrowser({ settings = {}, localContacts = [], remoteContacts =
   const browser = {
     storage: {
       local: {
-        get: async (defaults) => ({ ...defaults, ...state.stored }),
-        set: async (values) => Object.assign(state.stored, values)
+        // Like storage.local.get: an object gives defaults, a key or a list
+        // of keys returns only the stored ones among them
+        get: async (keys) => {
+          if (keys === null || keys === undefined) {
+            return { ...state.stored };
+          }
+          if (typeof keys === "string" || Array.isArray(keys)) {
+            return Object.fromEntries([].concat(keys).filter((key) => key in state.stored).map((key) => [key, state.stored[key]]));
+          }
+          return { ...keys, ...state.stored };
+        },
+        set: async (values) => Object.assign(state.stored, values),
+        remove: async (keys) => [].concat(keys).forEach((key) => delete state.stored[key])
       },
       session: {
         get: async (defaults) => ({ ...defaults }),

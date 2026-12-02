@@ -19,12 +19,51 @@
       border: 1px solid #cccccc;
       border-radius: 4px;
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-      max-height: 200px;
       min-width: 200px;
       max-width: 350px;
-      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-size: 13px;
+    }
+
+    .at-mention-list {
+      max-height: 200px;
+      overflow-y: auto;
+    }
+
+    .at-mention-footer {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 8px;
+      border-top: 1px solid #e0e0e0;
+      font-size: 11px;
+      color: #666666;
+      cursor: default;
+      user-select: none;
+    }
+
+    .at-mention-field {
+      font: inherit;
+      padding: 1px 6px;
+      border: 1px solid #cccccc;
+      border-radius: 3px;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+    }
+
+    .at-mention-field[aria-pressed="true"] {
+      background: #1a73e8;
+      border-color: #1a73e8;
+      color: #ffffff;
+    }
+
+    .at-mention-hint {
+      margin-left: auto;
+      padding-left: 8px;
+      white-space: nowrap;
     }
 
     .at-mention-item {
@@ -84,6 +123,20 @@
       .at-mention-item-email {
         color: #a0a0a0;
       }
+
+      .at-mention-footer {
+        border-top-color: #3d3d3d;
+        color: #a0a0a0;
+      }
+
+      .at-mention-field {
+        border-color: #4a4a4a;
+      }
+
+      .at-mention-field[aria-pressed="true"] {
+        background: #3d6fb8;
+        border-color: #3d6fb8;
+      }
     }
   `;
 
@@ -91,9 +144,18 @@
   // links whose class starts with "moz-txt" (Thunderbird's own generated links).
   const MENTION_LINK_CLASS = "moz-txt-link-abbreviated";
 
+  // Recipient fields offered in the dropdown footer, with their labels
+  const FIELD_LABELS = { to: "To", cc: "Cc", none: "None" };
+
   // State
   let dropdownHost = null;
   let dropdown = null;
+  let list = null;
+  let footerButtons = {};
+  let hint = null;
+  // Where the next mentioned contact is added; starts at the default from the
+  // settings and keeps what is chosen in the footer for this compose window
+  let recipientField = "to";
   let selectedIndex = -1;
   let currentContacts = [];
   let currentQuery = "";
@@ -134,6 +196,9 @@
       if (settings && settings.triggerCharacter) {
         triggerCharacter = settings.triggerCharacter;
       }
+      if (settings && settings.addRecipientTo in FIELD_LABELS) {
+        recipientField = settings.addRecipientTo;
+      }
     } catch (e) {
       console.error("Error loading settings:", e);
     }
@@ -155,7 +220,57 @@
     style.textContent = DROPDOWN_STYLES;
     dropdown = document.createElement("div");
     dropdown.className = "at-mention-dropdown";
+
+    list = document.createElement("div");
+    list.className = "at-mention-list";
+
+    const footer = document.createElement("div");
+    footer.className = "at-mention-footer";
+    const label = document.createElement("span");
+    label.textContent = "Add to:";
+    footer.appendChild(label);
+
+    footerButtons = {};
+    for (const [field, text] of Object.entries(FIELD_LABELS)) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "at-mention-field";
+      button.textContent = text;
+      // mousedown, with the default prevented, keeps the caret in the message
+      button.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        recipientField = field;
+        updateFooter();
+      });
+      footerButtons[field] = button;
+      footer.appendChild(button);
+    }
+
+    hint = document.createElement("span");
+    hint.className = "at-mention-hint";
+    footer.appendChild(hint);
+
+    dropdown.append(list, footer);
     shadow.append(style, dropdown);
+    updateFooter();
+  }
+
+  /**
+   * The field Shift+Enter, Shift+Tab and Shift+click add a contact to:
+   * Cc when To is selected, To otherwise
+   */
+  function alternateField() {
+    return recipientField === "to" ? "cc" : "to";
+  }
+
+  /**
+   * Show the selected recipient field and the Shift shortcut in the footer
+   */
+  function updateFooter() {
+    for (const [field, button] of Object.entries(footerButtons)) {
+      button.setAttribute("aria-pressed", String(field === recipientField));
+    }
+    hint.textContent = `Shift+Enter: ${FIELD_LABELS[alternateField()]}`;
   }
 
   /**
@@ -298,7 +413,7 @@
       return;
     }
 
-    dropdown.innerHTML = "";
+    list.replaceChildren();
     contacts.forEach((contact, index) => {
       const item = document.createElement("div");
       item.className = "at-mention-item";
@@ -321,7 +436,7 @@
 
       item.addEventListener("mousedown", (e) => {
         e.preventDefault();
-        selectContact(index);
+        selectContact(index, e.shiftKey ? alternateField() : recipientField);
       });
 
       item.addEventListener("mouseenter", () => {
@@ -329,7 +444,7 @@
         updateSelectedItem();
       });
 
-      dropdown.appendChild(item);
+      list.appendChild(item);
     });
 
     if (!dropdownHost.isConnected) {
@@ -377,8 +492,9 @@
       left = Math.max(10, viewportWidth - 260);
     }
 
-    if (top + 200 > viewportHeight) {
-      top = Math.max(10, rect.top - 210);
+    // The list is at most 200px high, the footer adds about 30px
+    if (top + 230 > viewportHeight) {
+      top = Math.max(10, rect.top - 240);
     }
 
     if (top < 10) {
@@ -393,7 +509,7 @@
    * Hide the dropdown by taking it out of the message body
    */
   function hideDropdown() {
-    dropdown.replaceChildren();
+    list.replaceChildren();
     dropdownHost.remove();
     selectedIndex = -1;
     currentContacts = [];
@@ -405,7 +521,7 @@
    * Update visual selection in dropdown
    */
   function updateSelectedItem() {
-    const items = dropdown.querySelectorAll(".at-mention-item");
+    const items = list.querySelectorAll(".at-mention-item");
     items.forEach((item, index) => {
       item.classList.toggle("selected", index === selectedIndex);
     });
@@ -443,7 +559,7 @@
       case "Tab":
         if (selectedIndex >= 0 && currentContacts.length > 0) {
           event.preventDefault();
-          selectContact(selectedIndex);
+          selectContact(selectedIndex, event.shiftKey ? alternateField() : recipientField);
         }
         break;
 
@@ -458,16 +574,17 @@
    * Scroll selected item into view
    */
   function scrollSelectedIntoView() {
-    const items = dropdown.querySelectorAll(".at-mention-item");
+    const items = list.querySelectorAll(".at-mention-item");
     if (items[selectedIndex]) {
       items[selectedIndex].scrollIntoView({ block: "nearest" });
     }
   }
 
   /**
-   * Select a contact and insert mention
+   * Select a contact, insert the mention and add the contact to the given
+   * recipient field ("to", "cc" or "none")
    */
-  async function selectContact(index) {
+  async function selectContact(index, field) {
     const contact = currentContacts[index];
     if (!contact || !atTriggerRange) return;
 
@@ -506,14 +623,18 @@
       selection.addRange(newRange);
     });
 
+    if (field === "none") {
+      return;
+    }
     try {
       await browser.runtime.sendMessage({
-        type: "ensureRecipientInTo",
+        type: "addMentionedRecipient",
         email: email,
-        name: displayName
+        name: displayName,
+        field: field
       });
     } catch (e) {
-      console.error("Error adding recipient to To:", e);
+      console.error(`Error adding recipient to ${field}:`, e);
     }
   }
 

@@ -8,7 +8,7 @@ const DEFAULT_SETTINGS = {
   customContacts: [],
   blocklist: [],
   maxResults: 10,
-  autoAddRecipient: true,
+  addRecipientTo: "to",
   searchAddressBooks: true,
   searchRecipients: true,
   searchCustomContacts: true,
@@ -47,7 +47,7 @@ function cacheElements() {
   elements = {
     triggerCharacter: document.getElementById("triggerCharacter"),
     maxResults: document.getElementById("maxResults"),
-    autoAddRecipient: document.getElementById("autoAddRecipient"),
+    addRecipientTo: document.getElementById("addRecipientTo"),
     searchAddressBooks: document.getElementById("searchAddressBooks"),
     searchRecipients: document.getElementById("searchRecipients"),
     searchCustomContacts: document.getElementById("searchCustomContacts"),
@@ -91,7 +91,7 @@ async function loadSettings() {
     // General settings
     elements.triggerCharacter.value = result.triggerCharacter;
     elements.maxResults.value = result.maxResults;
-    elements.autoAddRecipient.checked = result.autoAddRecipient;
+    elements.addRecipientTo.value = WhorlContacts.resolveRecipientField(result.addRecipientTo);
     elements.searchAddressBooks.checked = result.searchAddressBooks;
     elements.searchRecipients.checked = result.searchRecipients;
     elements.searchCustomContacts.checked = result.searchCustomContacts;
@@ -116,7 +116,7 @@ async function saveSettings() {
     const settings = {
       triggerCharacter: elements.triggerCharacter.value || "@",
       maxResults: parseInt(elements.maxResults.value, 10) || 10,
-      autoAddRecipient: elements.autoAddRecipient.checked,
+      addRecipientTo: WhorlContacts.resolveRecipientField(elements.addRecipientTo.value),
       searchAddressBooks: elements.searchAddressBooks.checked,
       searchRecipients: elements.searchRecipients.checked,
       searchCustomContacts: elements.searchCustomContacts.checked,

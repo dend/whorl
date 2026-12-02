@@ -33,10 +33,15 @@
   <section class="settings-section">
     <h2>Behavior</h2>
     <p class="section-description">Control what happens when you select a contact from the dropdown.</p>
-    <div class="setting-row checkbox-row">
-      <input type="checkbox" id="autoAddRecipient" checked>
-      <label for="autoAddRecipient">Automatically add mentioned contacts to the To field</label>
+    <div class="setting-row">
+      <label for="addRecipientTo">Add mentions to</label>
+      <select id="addRecipientTo">
+        <option value="to">To</option>
+        <option value="cc">Cc</option>
+        <option value="none">Don't add them</option>
+      </select>
     </div>
+    <p class="setting-hint">This is the default for each new message. The suggestion list lets you switch between To and Cc, and Shift+Enter or Shift+Tab picks a contact for the other field.</p>
   </section>
 
   <section class="settings-section">
@@ -97,6 +102,7 @@
     <span id="saveStatus"></span>
   </div>
 
+  <script src="contacts.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

@@ -75,11 +75,61 @@ test("getContacts: blocklist, maxResults and custom contacts", async () => {
   assert.deepEqual(await send({ type: "getContacts", query: "clov" }), [{ name: "Custom Člověk", email: "custom@example.com" }]);
 });
 
-test("ensureRecipientInTo: quotes the name and moves the address out of CC", async () => {
-  const { state, send } = await loadBackground({ compose: { cc: ["jan@example.com"] } });
-  await send({ type: "ensureRecipientInTo", email: "jan@example.com", name: "Novák, Jan" });
-  assert.deepEqual(plain(state.compose.to), ['"Novák, Jan" <jan@example.com>']);
-  assert.deepEqual(plain(state.compose.cc), []);
+async function mention(compose, field, name = "Novák, Jan", email = "jan@example.com") {
+  const { state, send } = await loadBackground({ compose });
+  await send({ type: "addMentionedRecipient", email, name, field });
+  return plain({ to: state.compose.to, cc: state.compose.cc, bcc: state.compose.bcc });
+}
+
+const JAN = '"Novák, Jan" <jan@example.com>';
+
+test("addMentionedRecipient to To: adds with a quoted name, moves out of Cc and Bcc", async () => {
+  assert.deepEqual(await mention({ to: ["a@x.cz"] }, "to"), { to: ["a@x.cz", JAN], cc: [], bcc: [] });
+  assert.deepEqual(await mention({ cc: ["jan@example.com", "b@x.cz"] }, "to"), { to: [JAN], cc: ["b@x.cz"], bcc: [] });
+  assert.deepEqual(await mention({ bcc: ["Jan <JAN@example.com>"] }, "to"), { to: [JAN], cc: [], bcc: [] });
+  assert.deepEqual(await mention({ to: ["Jan <jan@example.com>"] }, "to"), { to: ["Jan <jan@example.com>"], cc: [], bcc: [] });
+});
+
+test("addMentionedRecipient to Cc: adds, moves out of Bcc, never demotes from To", async () => {
+  assert.deepEqual(await mention({ to: ["a@x.cz"] }, "cc"), { to: ["a@x.cz"], cc: [JAN], bcc: [] });
+  assert.deepEqual(await mention({ bcc: ["jan@example.com", "b@x.cz"] }, "cc"), { to: [], cc: [JAN], bcc: ["b@x.cz"] });
+  assert.deepEqual(await mention({ to: ["jan@example.com"] }, "cc"), { to: ["jan@example.com"], cc: [], bcc: [] });
+  assert.deepEqual(await mention({ cc: ["jan@example.com"] }, "cc"), { to: [], cc: ["jan@example.com"], bcc: [] });
+});
+
+test("addMentionedRecipient: unknown fields and unusable addresses change nothing", async () => {
+  for (const field of ["none", "bcc", undefined, "to;cc"]) {
+    assert.deepEqual(await mention({ to: ["a@x.cz"] }, field), { to: ["a@x.cz"], cc: [], bcc: [] }, String(field));
+  }
+  assert.deepEqual(await mention({}, "to", "Evil", "x@y.cz\r\nBcc: z@w.cz"), { to: [], cc: [], bcc: [] });
+});
+
+test("getSettings: hands the compose window the trigger and the recipient field", async () => {
+  assert.deepEqual(await (await loadBackground()).send({ type: "getSettings" }), {
+    triggerCharacter: "@",
+    addRecipientTo: "to"
+  });
+  const cc = await loadBackground({ settings: { addRecipientTo: "cc", triggerCharacter: "+" } });
+  assert.deepEqual(await cc.send({ type: "getSettings" }), { triggerCharacter: "+", addRecipientTo: "cc" });
+  const bad = await loadBackground({ settings: { addRecipientTo: "bcc" } });
+  assert.equal((await bad.send({ type: "getSettings" })).addRecipientTo, "to");
+});
+
+test("loadSettings: carries the 1.0.x autoAddRecipient switch over to addRecipientTo", async () => {
+  const off = await loadBackground({ settings: { autoAddRecipient: false } });
+  assert.equal((await off.send({ type: "getSettings" })).addRecipientTo, "none");
+  assert.deepEqual(plain(off.state.stored), { addRecipientTo: "none" });
+
+  const on = await loadBackground({ settings: { autoAddRecipient: true } });
+  assert.equal((await on.send({ type: "getSettings" })).addRecipientTo, "to");
+  assert.deepEqual(plain(on.state.stored), { addRecipientTo: "to" });
+
+  const both = await loadBackground({ settings: { autoAddRecipient: false, addRecipientTo: "cc" } });
+  assert.equal((await both.send({ type: "getSettings" })).addRecipientTo, "cc");
+  assert.deepEqual(plain(both.state.stored), { addRecipientTo: "cc" });
+
+  const fresh = await loadBackground();
+  assert.deepEqual(plain(fresh.state.stored), {});
 });
 
 // A card the way CardBook's "simpleMailRedirection.contacts" search returns it

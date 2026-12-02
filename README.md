@@ -17,9 +17,10 @@
 - Every address of a contact is offered, not only the first two, and the search ignores case and diacritics: `@ruz` finds Růžička. Several words narrow the search down (`@jan nov`).
 - A blocklist keeps contacts out of the suggestions.
 - The trigger character can be changed from `@` to something else.
-- People you mention are added to the To field. If they're already in CC or BCC, they're moved to To.
+- People you mention are added to the To or the Cc field. The default is a setting, and the suggestion list switches between To and Cc for the message you are writing. Shift+Enter, Shift+Tab or Shift+click adds a contact to the other field once.
+- A contact mentioned into To who is already in Cc or Bcc is moved to To. One mentioned into Cc who is in Bcc is moved to Cc; one already in To stays there.
 - The dropdown and the settings page follow Thunderbird's light or dark theme.
-- Arrow keys move through the list, Enter or Tab picks a contact, and Escape closes it.
+- Arrow keys move through the list, Enter or Tab picks a contact, Shift+Enter or Shift+Tab picks it for the other recipient field, and Escape closes the list.
 
 ## Requirements
 
@@ -47,8 +48,9 @@
 1. Start a new message or a reply.
 2. In the body, type `@` and the start of a name or email address.
 3. Pick a contact with the arrow keys and Enter or Tab, or click it.
+4. The "Add to" buttons at the bottom of the list choose where mentioned contacts go in this message: To, Cc, or None. Hold Shift while picking to use the other of To and Cc just once.
 
-The mention links to the person's email address, and they're added to the To field if they aren't a recipient yet. If the message goes out as plain text, the mention is just `@Name`.
+The mention links to the person's email address, and they're added to the chosen field if they aren't a recipient there yet. If the message goes out as plain text, the mention is just `@Name`.
 
 Backspace right after a mention removes the last word of the name first ("@John Smith" becomes "@John"), then the whole mention.
 
@@ -58,7 +60,7 @@ To open the settings, find Whorl in Add-ons and Themes and click Options, or rig
 
 - Trigger character (default `@`)
 - Maximum number of contacts in the list (default 10)
-- Whether mentioned contacts are added to the To field
+- Where mentioned contacts are added by default: To, Cc, or nowhere
 - Which sources to search: address books, current recipients, CardBook, custom contacts
 - Custom contacts (name and email)
 - Blocklist entries, matched against names and email addresses

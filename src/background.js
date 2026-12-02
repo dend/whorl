@@ -8,7 +8,8 @@ const {
   matchRank,
   parseRecipient,
   parseVCard,
-  queryTerms
+  queryTerms,
+  resolveRecipientField
 } = WhorlContacts;
 
 // Default settings
@@ -16,7 +17,8 @@ const DEFAULT_SETTINGS = {
   customContacts: [],
   blocklist: [],
   maxResults: 10,
-  autoAddRecipient: true,
+  // Where mentioned contacts are added: "to", "cc" or "none"
+  addRecipientTo: "to",
   searchAddressBooks: true,
   searchRecipients: true,
   searchCustomContacts: true,
@@ -28,10 +30,26 @@ const DEFAULT_SETTINGS = {
 let settings = { ...DEFAULT_SETTINGS };
 
 /**
+ * Carry over the setting of Whorl 1.0.x, a checkbox that turned adding
+ * mentioned contacts to To on or off, into addRecipientTo, then drop it
+ */
+async function migrateSettings() {
+  const stored = await browser.storage.local.get(["autoAddRecipient", "addRecipientTo"]);
+  if (!("autoAddRecipient" in stored)) {
+    return;
+  }
+  if (!("addRecipientTo" in stored)) {
+    await browser.storage.local.set({ addRecipientTo: stored.autoAddRecipient === false ? "none" : "to" });
+  }
+  await browser.storage.local.remove("autoAddRecipient");
+}
+
+/**
  * Load settings from storage
  */
 async function loadSettings() {
   try {
+    await migrateSettings();
     const result = await browser.storage.local.get(DEFAULT_SETTINGS);
     settings = { ...DEFAULT_SETTINGS, ...result };
   } catch (e) {
@@ -109,21 +127,23 @@ browser.runtime.onMessage.addListener((message, sender) => {
     return getContactsForCompose(tabId, message.query);
   }
 
-  if (message.type === "ensureRecipientInTo") {
+  if (message.type === "addMentionedRecipient") {
     if (!tabId) {
       console.error("No tab ID available from sender");
       return Promise.resolve();
     }
-    // Check if auto-add is enabled
-    if (!settings.autoAddRecipient) {
-      return Promise.resolve();
+    // The compose window picks the field: the default from the settings, or
+    // what was chosen in the dropdown
+    if (message.field === "to" || message.field === "cc") {
+      return addMentionedRecipient(tabId, message.email, message.name, message.field);
     }
-    return ensureRecipientInTo(tabId, message.email, message.name);
+    return Promise.resolve();
   }
 
   if (message.type === "getSettings") {
     return Promise.resolve({
-      triggerCharacter: settings.triggerCharacter
+      triggerCharacter: settings.triggerCharacter,
+      addRecipientTo: resolveRecipientField(settings.addRecipientTo)
     });
   }
 
@@ -131,12 +151,15 @@ browser.runtime.onMessage.addListener((message, sender) => {
 });
 
 /**
- * Ensure a recipient is in the To field
- * - If already in To, do nothing
- * - If in CC or BCC, move to To
- * - If not present, add to To
+ * Make sure a mentioned contact is among the recipients, in the given field
+ * ("to" or "cc"):
+ * - To: if already in To, do nothing; if in Cc or Bcc, move to To; otherwise
+ *   add to To
+ * - Cc: if already in To or Cc, do nothing (a mention never demotes someone
+ *   from To); if in Bcc, move to Cc, since the mention shows them anyway;
+ *   otherwise add to Cc
  */
-async function ensureRecipientInTo(tabId, email, name) {
+async function addMentionedRecipient(tabId, email, name, field) {
   try {
     const formattedRecipient = formatRecipient(name, email);
     if (!formattedRecipient) {
@@ -145,36 +168,32 @@ async function ensureRecipientInTo(tabId, email, name) {
     }
 
     const details = await browser.compose.getComposeDetails(tabId);
-    const emailLower = email.trim().toLowerCase();
+    const emailLower = String(email).trim().toLowerCase();
 
-    const inTo = (details.to || []).some((r) => {
+    const isThisAddress = (r) => {
       const parsed = parseRecipient(r);
-      return parsed && parsed.email.toLowerCase() === emailLower;
-    });
+      return Boolean(parsed) && parsed.email.toLowerCase() === emailLower;
+    };
 
-    if (inTo) {
+    const to = details.to || [];
+    const cc = details.cc || [];
+    const bcc = details.bcc || [];
+
+    // Fields where the address may stay, and fields it has to leave
+    const keepIn = field === "to" ? [to] : [to, cc];
+    if (keepIn.some((recipients) => recipients.some(isThisAddress))) {
       return;
     }
 
-    const newCc = (details.cc || []).filter((r) => {
-      const parsed = parseRecipient(r);
-      return !parsed || parsed.email.toLowerCase() !== emailLower;
-    });
+    const update = {
+      cc: cc.filter((r) => !isThisAddress(r)),
+      bcc: bcc.filter((r) => !isThisAddress(r))
+    };
+    update[field] = [...(field === "to" ? to : update.cc), formattedRecipient];
 
-    const newBcc = (details.bcc || []).filter((r) => {
-      const parsed = parseRecipient(r);
-      return !parsed || parsed.email.toLowerCase() !== emailLower;
-    });
-
-    const newTo = [...(details.to || []), formattedRecipient];
-
-    await browser.compose.setComposeDetails(tabId, {
-      to: newTo,
-      cc: newCc,
-      bcc: newBcc
-    });
+    await browser.compose.setComposeDetails(tabId, update);
   } catch (e) {
-    console.error("Error ensuring recipient in To:", e);
+    console.error(`Error adding recipient to ${field}:`, e);
   }
 }
 

@@ -194,3 +194,12 @@ test("isBlocked: ignores diacritics and empty entries", () => {
   assert.ok(C.isBlocked({ name: "Jan Novák", email: "jan@example.com" }, ["novak"]));
   assert.ok(!C.isBlocked({ name: "Jan Novák", email: "jan@example.com" }, ["", "  "]));
 });
+
+test("resolveRecipientField: accepts to, cc and none, falls back to to", () => {
+  for (const field of ["to", "cc", "none"]) {
+    assert.equal(C.resolveRecipientField(field), field);
+  }
+  for (const value of [undefined, null, "bcc", "TO", 1]) {
+    assert.equal(C.resolveRecipientField(value), "to");
+  }
+});
