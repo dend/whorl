@@ -207,28 +207,60 @@ const WhorlContacts = (() => {
   }
 
   /**
-   * Check if contact matches the search query
+   * Fold text for searching: lower case, without diacritics, so that "novak"
+   * finds "Novák" (people often type names without accents)
    */
-  function matchesQuery(contact, query) {
-    if (!query) return true;
-
-    const lowerQuery = query.toLowerCase();
-    const name = (contact.name || "").toLowerCase();
-    const email = (contact.email || "").toLowerCase();
-
-    return name.includes(lowerQuery) || email.includes(lowerQuery);
+  function normalizeForSearch(text) {
+    return String(text ?? "")
+      .normalize("NFD")
+      .replace(/\p{M}+/gu, "")
+      .toLowerCase();
   }
 
   /**
-   * Check if a contact is blocked by any of the blocklist entries
+   * Split a query into normalised search terms
+   */
+  function queryTerms(query) {
+    return normalizeForSearch(query).split(/\s+/).filter(Boolean);
+  }
+
+  /**
+   * Check if contact matches the search query: every term of the query has to
+   * occur in the name or in the address ("jan nov" finds "Jan Novák")
+   */
+  function matchesQuery(contact, query) {
+    const terms = queryTerms(query);
+    if (!terms.length) return true;
+
+    const haystack = `${normalizeForSearch(contact.name)}\n${normalizeForSearch(contact.email)}`;
+    return terms.every((term) => haystack.includes(term));
+  }
+
+  /**
+   * Rank a matching contact: 0 when every term starts a word of the name or
+   * of the address, 1 when some term only matches inside a word. Typing "nov"
+   * then lists "Jan Novák" before "Ivan Ivanov".
+   */
+  function matchRank(contact, query) {
+    const terms = queryTerms(query);
+    const words = `${normalizeForSearch(contact.name)} ${normalizeForSearch(contact.email)}`
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+    return terms.every((term) => words.some((word) => word.startsWith(term))) ? 0 : 1;
+  }
+
+  /**
+   * Check if a contact is blocked by any of the blocklist entries (substring
+   * of the name or the address, ignoring case and diacritics)
    */
   function isBlocked(contact, blocklist) {
-    const name = (contact.name || "").toLowerCase();
-    const email = (contact.email || "").toLowerCase();
+    const name = normalizeForSearch(contact.name);
+    const email = normalizeForSearch(contact.email);
 
     for (const entry of blocklist) {
-      const lowerEntry = entry.toLowerCase();
-      if (name.includes(lowerEntry) || email.includes(lowerEntry)) {
+      const normalizedEntry = normalizeForSearch(entry).trim();
+      if (!normalizedEntry) continue;
+      if (name.includes(normalizedEntry) || email.includes(normalizedEntry)) {
         return true;
       }
     }
@@ -241,7 +273,10 @@ const WhorlContacts = (() => {
     formatRecipient,
     parseRecipient,
     parseVCard,
+    normalizeForSearch,
+    queryTerms,
     matchesQuery,
+    matchRank,
     isBlocked
   });
 })();

@@ -166,3 +166,31 @@ test("parseVCard: empty input", () => {
 test("parseVCard: N with several additional names and an escaped comma", () => {
   assert.equal(C.parseVCard("BEGIN:VCARD\nN:Novák\\, st.;Jan;Petr,Pavel;;\nEND:VCARD").name, "Jan Petr Pavel Novák, st.");
 });
+
+test("matchesQuery: ignores diacritics on both sides", () => {
+  const contact = { name: "Michal Růžička", email: "ruzicka@example.com" };
+  assert.ok(C.matchesQuery(contact, "ruz"));
+  assert.ok(C.matchesQuery(contact, "RŮŽ"));
+  assert.ok(C.matchesQuery({ name: "Michal Ruzicka", email: "m@example.com" }, "růž"));
+});
+
+test("matchesQuery: every term has to match, in any order", () => {
+  const contact = { name: "Jan Novák", email: "jan@example.com" };
+  assert.ok(C.matchesQuery(contact, "jan nov"));
+  assert.ok(C.matchesQuery(contact, "nov jan"));
+  assert.ok(C.matchesQuery(contact, "novák example"));
+  assert.ok(!C.matchesQuery(contact, "jan petr"));
+  assert.ok(C.matchesQuery(contact, "   "));
+});
+
+test("matchRank: word starts rank before matches inside words", () => {
+  assert.equal(C.matchRank({ name: "Jan Novák", email: "jan@example.com" }, "nov"), 0);
+  assert.equal(C.matchRank({ name: "Ivan Ivanov", email: "ivan@example.com" }, "nov"), 1);
+  assert.equal(C.matchRank({ name: "", email: "jan.novak@example.com" }, "nov"), 0);
+  assert.equal(C.matchRank({ name: "Jan Novák", email: "x@y" }, ""), 0);
+});
+
+test("isBlocked: ignores diacritics and empty entries", () => {
+  assert.ok(C.isBlocked({ name: "Jan Novák", email: "jan@example.com" }, ["novak"]));
+  assert.ok(!C.isBlocked({ name: "Jan Novák", email: "jan@example.com" }, ["", "  "]));
+});

@@ -1,5 +1,14 @@
 // Contact helpers from contacts.js, loaded before this script
-const { formatRecipient, parseRecipient, parseVCard, matchesQuery, isBlocked } = WhorlContacts;
+const {
+  cleanHeaderText,
+  formatRecipient,
+  isValidAddress,
+  isBlocked,
+  matchesQuery,
+  matchRank,
+  parseRecipient,
+  parseVCard
+} = WhorlContacts;
 
 // Default settings
 const DEFAULT_SETTINGS = {
@@ -167,34 +176,137 @@ async function ensureRecipientInTo(tabId, email, name) {
   }
 }
 
+// Name and address of every contact in the local address books (the ones
+// Thunderbird keeps on disk, CardDAV ones included), one entry per address.
+// Thunderbird's own search only looks at the first two addresses of a
+// contact and does not ignore diacritics, so Whorl reads all local contacts
+// once and searches them itself. The list is dropped whenever an address book
+// or a contact changes, and read again on the next search.
+let localContactsPromise = null;
+
+function forgetLocalContacts() {
+  localContactsPromise = null;
+}
+
+for (const event of [
+  browser.addressBooks.onCreated,
+  browser.addressBooks.onUpdated,
+  browser.addressBooks.onDeleted,
+  browser.addressBooks.contacts?.onCreated,
+  browser.addressBooks.contacts?.onUpdated,
+  browser.addressBooks.contacts?.onDeleted
+]) {
+  event?.addListener(forgetLocalContacts);
+}
+
+/**
+ * Turn contact nodes into one {name, email} entry per usable address
+ */
+function entriesFromContactNodes(nodes) {
+  const entries = [];
+  for (const node of nodes || []) {
+    const parsed = parseVCard(node.vCard);
+    for (const email of parsed.emails) {
+      if (isValidAddress(email)) {
+        entries.push({ name: parsed.name, email });
+      }
+    }
+  }
+  return entries;
+}
+
+/**
+ * Read every contact of every local address book. contacts.query() cannot do
+ * this: without a searchString it returns nothing at all.
+ */
+async function readLocalContacts() {
+  const books = (await browser.addressBooks.list()).filter((book) => !book.remote);
+  const nodeLists = await Promise.all(
+    books.map((book) =>
+      browser.addressBooks.contacts.list(book.id).catch((e) => {
+        console.error(`Error reading address book ${book.name}:`, e);
+        return [];
+      })
+    )
+  );
+  return entriesFromContactNodes(nodeLists.flat());
+}
+
+/**
+ * Get the entries of all local address books, reading them when needed
+ */
+function getLocalContacts() {
+  if (!localContactsPromise) {
+    const promise = readLocalContacts();
+    // A failed read is not kept, the next search tries again
+    promise.catch(() => {
+      if (localContactsPromise === promise) {
+        localContactsPromise = null;
+      }
+    });
+    localContactsPromise = promise;
+  }
+  return localContactsPromise;
+}
+
+/**
+ * Search the remote address books (LDAP directories). They cannot be listed,
+ * only searched, so this asks Thunderbird on each query, and not at all for
+ * an empty one.
+ */
+async function searchRemoteContacts(query) {
+  if (!query.trim()) {
+    return [];
+  }
+  const nodes = await browser.addressBooks.contacts.query({
+    searchString: query,
+    includeLocal: false
+  });
+  return entriesFromContactNodes(nodes);
+}
+
+// Recipient field priority used for sorting: to=0, cc=1, bcc=2, other=3
+const OTHER_SOURCE = 3;
+
 /**
  * Get contacts for autocomplete, merging recipients, address book, and custom contacts
  */
 async function getContactsForCompose(tabId, query) {
+  query = typeof query === "string" ? query : "";
   const contacts = new Map();
 
+  // Add a candidate unless its address is already listed (the first source
+  // to offer an address wins), it does not match, or it is blocked
+  const addCandidate = (candidate, recipientField, recipientIndex) => {
+    const email = cleanHeaderText(candidate.email);
+    if (!isValidAddress(email)) return;
+
+    const key = email.toLowerCase();
+    if (contacts.has(key)) return;
+
+    const contact = { name: cleanHeaderText(candidate.name), email };
+    if (!matchesQuery(contact, query) || isBlocked(contact, settings.blocklist)) return;
+
+    contacts.set(key, {
+      ...contact,
+      recipientField,
+      recipientIndex,
+      rank: matchRank(contact, query)
+    });
+  };
+
   // Add current recipients if enabled
-  // Track field priority: to=0, cc=1, bcc=2, other=3
   if (settings.searchRecipients) {
     try {
       const composeDetails = await browser.compose.getComposeDetails(tabId);
       const recipientFields = ["to", "cc", "bcc"];
 
       for (let fieldIndex = 0; fieldIndex < recipientFields.length; fieldIndex++) {
-        const field = recipientFields[fieldIndex];
-        const recipients = composeDetails[field] || [];
+        const recipients = composeDetails[recipientFields[fieldIndex]] || [];
         for (let i = 0; i < recipients.length; i++) {
           const parsed = parseRecipient(recipients[i]);
-          if (parsed && matchesQuery(parsed, query) && !isBlocked(parsed, settings.blocklist)) {
-            const emailLower = parsed.email.toLowerCase();
-            // Only add if not already present (preserves first occurrence priority)
-            if (!contacts.has(emailLower)) {
-              contacts.set(emailLower, {
-                ...parsed,
-                recipientField: fieldIndex,
-                recipientIndex: i
-              });
-            }
+          if (parsed) {
+            addCandidate(parsed, fieldIndex, i);
           }
         }
       }
@@ -206,65 +318,45 @@ async function getContactsForCompose(tabId, query) {
   // Add address book contacts if enabled
   if (settings.searchAddressBooks) {
     try {
-      const queryOptions = query ? { searchString: query } : {};
-      const addressBookContacts = await browser.addressBooks.contacts.query(queryOptions);
-
-      for (const contact of addressBookContacts) {
-        const parsed = parseVCard(contact.vCard);
-
-        if (!parsed.emails.length) {
-          continue;
-        }
-
-        for (const email of parsed.emails) {
-          const emailLower = email.toLowerCase();
-          if (!contacts.has(emailLower)) {
-            const contactObj = { name: parsed.name, email };
-
-            if (matchesQuery(contactObj, query) && !isBlocked(contactObj, settings.blocklist)) {
-              contacts.set(emailLower, {
-                ...contactObj,
-                recipientField: 3,
-                recipientIndex: 0
-              });
-            }
-          }
-        }
+      for (const entry of await getLocalContacts()) {
+        addCandidate(entry, OTHER_SOURCE, 0);
       }
     } catch (e) {
-      console.error("Error searching address book:", e);
+      console.error("Error reading address books:", e);
+    }
+
+    try {
+      for (const entry of await searchRemoteContacts(query)) {
+        addCandidate(entry, OTHER_SOURCE, 0);
+      }
+    } catch (e) {
+      console.error("Error searching remote address books:", e);
     }
   }
 
   // Add custom contacts if enabled
   if (settings.searchCustomContacts) {
     for (const customContact of settings.customContacts) {
-      const emailLower = customContact.email.toLowerCase();
-      if (!contacts.has(emailLower) && matchesQuery(customContact, query) && !isBlocked(customContact, settings.blocklist)) {
-        contacts.set(emailLower, {
-          ...customContact,
-          recipientField: 3,
-          recipientIndex: 0
-        });
-      }
+      addCandidate(customContact, OTHER_SOURCE, 0);
     }
   }
 
   const results = Array.from(contacts.values());
 
-  // Sort: To first, then CC, then BCC, then others
-  // Within each group, preserve original order for recipients, alphabetical for others
+  // Sort: To first, then CC, then BCC, then others. Recipients keep their
+  // order; other contacts come by how well they match, then by name.
   results.sort((a, b) => {
-    // First sort by field (to=0, cc=1, bcc=2, other=3)
     if (a.recipientField !== b.recipientField) {
       return a.recipientField - b.recipientField;
     }
-    // Within same field: recipients keep their order, others sort alphabetically
-    if (a.recipientField < 3) {
+    if (a.recipientField < OTHER_SOURCE) {
       return a.recipientIndex - b.recipientIndex;
     }
-    return (a.name || a.email).localeCompare(b.name || b.email);
+    if (a.rank !== b.rank) {
+      return a.rank - b.rank;
+    }
+    return (a.name || a.email).localeCompare(b.name || b.email, undefined, { sensitivity: "base" });
   });
 
-  return results.slice(0, settings.maxResults);
+  return results.slice(0, settings.maxResults).map(({ name, email }) => ({ name, email }));
 }
