@@ -62,3 +62,50 @@ test("isBlocked: substring of name or address", () => {
   assert.ok(!C.isBlocked(contact, ["petr"]));
   assert.ok(!C.isBlocked(contact, []));
 });
+
+test("formatRecipient: plain names are left unquoted", () => {
+  assert.equal(C.formatRecipient("Jan Novák", "jan@example.com"), "Jan Novák <jan@example.com>");
+});
+
+test("formatRecipient: no name, or the address as the name, gives the bare address", () => {
+  assert.equal(C.formatRecipient("", "jan@example.com"), "jan@example.com");
+  assert.equal(C.formatRecipient(undefined, "jan@example.com"), "jan@example.com");
+  assert.equal(C.formatRecipient("JAN@example.com", "jan@example.com"), "jan@example.com");
+});
+
+test("formatRecipient: names with specials are quoted", () => {
+  assert.equal(C.formatRecipient("Novák, Jan", "jan@example.com"), '"Novák, Jan" <jan@example.com>');
+  assert.equal(C.formatRecipient("J. Novák", "jan@example.com"), '"J. Novák" <jan@example.com>');
+  assert.equal(C.formatRecipient("Jan (ICS)", "jan@example.com"), '"Jan (ICS)" <jan@example.com>');
+  assert.equal(C.formatRecipient("jan@work", "jan@example.com"), '"jan@work" <jan@example.com>');
+});
+
+test("formatRecipient: quotes and backslashes in names are escaped", () => {
+  assert.equal(
+    C.formatRecipient('Jan "Honza" Novák', "jan@example.com"),
+    '"Jan \\"Honza\\" Novák" <jan@example.com>'
+  );
+  assert.equal(C.formatRecipient("a\\b", "jan@example.com"), '"a\\\\b" <jan@example.com>');
+});
+
+test("formatRecipient: line breaks cannot reach the header", () => {
+  assert.equal(
+    C.formatRecipient("Jan\r\nBcc: evil@example.com", "jan@example.com"),
+    '"Jan Bcc: evil@example.com" <jan@example.com>'
+  );
+  assert.equal(C.formatRecipient("Jan", "jan@example.com\r\nBcc: evil@example.com"), null);
+});
+
+test("formatRecipient: unusable addresses give null", () => {
+  assert.equal(C.formatRecipient("Jan", ""), null);
+  assert.equal(C.formatRecipient("Jan", "not-an-address"), null);
+  assert.equal(C.formatRecipient("Jan", "a@b, c@d"), null);
+  assert.equal(C.formatRecipient("Jan", "<a@b>"), null);
+});
+
+test("parseRecipient reads back what formatRecipient writes", () => {
+  for (const name of ["Jan Novák", "Novák, Jan", 'Jan "Honza" Novák', "a\\b", "J. Novák <x>"]) {
+    const formatted = C.formatRecipient(name, "jan@example.com");
+    assert.deepEqual(C.parseRecipient(formatted), { name, email: "jan@example.com" }, formatted);
+  }
+});

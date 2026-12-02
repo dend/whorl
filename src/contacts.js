@@ -12,6 +12,65 @@
 const WhorlContacts = (() => {
   "use strict";
 
+  // A display name made of these characters can go into a header as it is;
+  // anything else (a comma, a dot, quotes, brackets, @ ...) has to be quoted
+  // (RFC 5322 atext plus spaces; non-ASCII is left to Thunderbird's encoder)
+  const PLAIN_DISPLAY_NAME = /^[A-Za-z0-9!#$%&'*+\-/=?^_`{|}~ \u0080-\uFFFF]+$/;
+
+  // Something that can stand between angle brackets as a single address
+  const ADDRESS = /^[^\s<>"(),;:\\[\]]+@[^\s<>"(),;:\\[\]]+$/;
+
+  /**
+   * Remove characters that have no place in a single header value: line
+   * breaks would let a name or address add header lines, the rest is noise
+   */
+  function cleanHeaderText(text) {
+    return String(text ?? "")
+      .replace(/[\u0000-\u001f\u007f]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  /**
+   * Check that an email address can be used as one recipient
+   */
+  function isValidAddress(email) {
+    return typeof email === "string" && ADDRESS.test(email);
+  }
+
+  /**
+   * Format a recipient as "Name <email>" for the compose fields, quoting the
+   * name when it would otherwise be read as something else. Without quotes,
+   * "Novák, Jan <jan@example.com>" is two recipients, "Novák" and "Jan".
+   * Returns null for an address that cannot be used.
+   */
+  function formatRecipient(name, email) {
+    const address = cleanHeaderText(email);
+    if (!isValidAddress(address)) {
+      return null;
+    }
+
+    const displayName = cleanHeaderText(name);
+    if (!displayName || displayName.toLowerCase() === address.toLowerCase()) {
+      return address;
+    }
+
+    if (PLAIN_DISPLAY_NAME.test(displayName)) {
+      return `${displayName} <${address}>`;
+    }
+    return `"${displayName.replace(/(["\\])/g, "\\$1")}" <${address}>`;
+  }
+
+  /**
+   * Take the quotes off a display name, undoing backslash escapes
+   */
+  function unquoteDisplayName(name) {
+    if (name.length >= 2 && name.startsWith('"') && name.endsWith('"')) {
+      return name.slice(1, -1).replace(/\\(.)/g, "$1");
+    }
+    return name;
+  }
+
   /**
    * Parse a recipient string into name and email
    * If no name is provided, uses the email as the name
@@ -37,11 +96,11 @@ const WhorlContacts = (() => {
       };
     }
 
-    // Match "Name <email>" format (with angle brackets)
-    const bracketMatch = trimmed.match(/^"?([^"<]*)"?\s*<([^>]+@[^>]+)>$/);
+    // Match "Name <email>", where the name may be quoted and contain anything
+    const bracketMatch = trimmed.match(/^(.*?)\s*<([^<>\s]+@[^<>\s]+)>$/s);
     if (bracketMatch) {
-      const email = bracketMatch[2].trim();
-      const name = bracketMatch[1].trim();
+      const email = bracketMatch[2];
+      const name = unquoteDisplayName(bracketMatch[1].trim()).trim();
       return {
         name: name || email,
         email: email
@@ -110,6 +169,9 @@ const WhorlContacts = (() => {
   }
 
   return Object.freeze({
+    cleanHeaderText,
+    isValidAddress,
+    formatRecipient,
     parseRecipient,
     parseVCard,
     matchesQuery,

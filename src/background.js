@@ -1,5 +1,5 @@
 // Contact helpers from contacts.js, loaded before this script
-const { parseRecipient, parseVCard, matchesQuery, isBlocked } = WhorlContacts;
+const { formatRecipient, parseRecipient, parseVCard, matchesQuery, isBlocked } = WhorlContacts;
 
 // Default settings
 const DEFAULT_SETTINGS = {
@@ -127,10 +127,14 @@ browser.runtime.onMessage.addListener((message, sender) => {
  */
 async function ensureRecipientInTo(tabId, email, name) {
   try {
-    const details = await browser.compose.getComposeDetails(tabId);
-    const emailLower = email.toLowerCase();
+    const formattedRecipient = formatRecipient(name, email);
+    if (!formattedRecipient) {
+      console.error("Not adding a recipient with an unusable address:", email);
+      return;
+    }
 
-    const formattedRecipient = name ? `${name} <${email}>` : email;
+    const details = await browser.compose.getComposeDetails(tabId);
+    const emailLower = email.trim().toLowerCase();
 
     const inTo = (details.to || []).some((r) => {
       const parsed = parseRecipient(r);
