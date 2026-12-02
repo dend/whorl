@@ -111,31 +111,98 @@ const WhorlContacts = (() => {
   }
 
   /**
-   * Parse vCard string to extract name and emails
+   * Split a string at a separator, skipping separators inside double quotes
+   * (vCard parameter values may be quoted) and, when asked, separators
+   * escaped with a backslash (vCard structured values)
+   */
+  function splitOutside(text, separator, { quotes = false, escapes = false } = {}) {
+    const parts = [];
+    let current = "";
+    let quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (escapes && ch === "\\" && i + 1 < text.length) {
+        current += ch + text[i + 1];
+        i++;
+      } else if (quotes && ch === '"') {
+        quoted = !quoted;
+        current += ch;
+      } else if (ch === separator && !quoted) {
+        parts.push(current);
+        current = "";
+      } else {
+        current += ch;
+      }
+    }
+    parts.push(current);
+    return parts;
+  }
+
+  /**
+   * Undo vCard text escaping: a backslash before a comma, a semicolon or
+   * another backslash; an escaped line break becomes a space
+   */
+  function unescapeVCardText(text) {
+    return text.replace(/\\(.)/g, (_, ch) => (ch === "n" || ch === "N" ? " " : ch));
+  }
+
+  /**
+   * Split vCard text into properties: unfold continuation lines, then take
+   * each line apart into its name (without a group prefix such as "item1."),
+   * its parameters and its raw value
+   */
+  function parseVCardProperties(vCard) {
+    const unfolded = String(vCard).replace(/\r?\n[ \t]/g, "");
+    const properties = [];
+
+    for (const line of unfolded.split(/\r?\n/)) {
+      const [head, ...rest] = splitOutside(line, ":", { quotes: true });
+      if (!rest.length) continue;
+
+      const [nameWithGroup, ...params] = splitOutside(head, ";", { quotes: true });
+      const name = nameWithGroup.split(".").pop().trim().toUpperCase();
+      if (!name) continue;
+
+      properties.push({ name, params, value: rest.join(":") });
+    }
+    return properties;
+  }
+
+  /**
+   * Parse vCard string to extract the display name and all email addresses.
+   * The name is FN, or else made from N (given, additional and family names),
+   * or else ORG.
    */
   function parseVCard(vCard) {
     const result = { name: "", emails: [] };
 
     if (!vCard) return result;
 
-    const lines = vCard.split(/\r?\n/);
+    let fn = "";
+    let structuredName = "";
+    let org = "";
+    const seen = new Set();
 
-    for (const line of lines) {
-      if (line.startsWith("FN:")) {
-        result.name = line.substring(3).trim();
-      }
-
-      if (line.startsWith("EMAIL")) {
-        const colonIndex = line.indexOf(":");
-        if (colonIndex !== -1) {
-          const email = line.substring(colonIndex + 1).trim();
-          if (email) {
-            result.emails.push(email);
-          }
+    for (const { name, value } of parseVCardProperties(vCard)) {
+      if (name === "FN" && !fn) {
+        fn = cleanHeaderText(unescapeVCardText(value));
+      } else if (name === "N" && !structuredName) {
+        const [family = "", given = "", additional = ""] = splitOutside(value, ";", { escapes: true })
+          .map((part) => splitOutside(part, ",", { escapes: true }).map(unescapeVCardText).join(" "));
+        structuredName = cleanHeaderText([given, additional, family].join(" "));
+      } else if (name === "ORG" && !org) {
+        org = cleanHeaderText(unescapeVCardText(splitOutside(value, ";", { escapes: true })[0]));
+      } else if (name === "EMAIL") {
+        const email = cleanHeaderText(unescapeVCardText(value)).replace(/^mailto:/i, "");
+        const key = email.toLowerCase();
+        if (email && !seen.has(key)) {
+          seen.add(key);
+          result.emails.push(email);
         }
       }
     }
 
+    result.name = fn || structuredName || org;
     return result;
   }
 

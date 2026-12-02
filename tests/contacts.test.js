@@ -109,3 +109,60 @@ test("parseRecipient reads back what formatRecipient writes", () => {
     assert.deepEqual(C.parseRecipient(formatted), { name, email: "jan@example.com" }, formatted);
   }
 });
+
+test("parseVCard: grouped properties, as Google and Apple write them", () => {
+  const vCard = [
+    "BEGIN:VCARD",
+    "VERSION:3.0",
+    "FN:Jan Novák",
+    "item1.EMAIL;type=INTERNET;type=pref:jan@example.com",
+    "item1.X-ABLabel:work",
+    "item2.EMAIL;type=INTERNET:jan@home.example",
+    "END:VCARD"
+  ].join("\n");
+  assert.deepEqual(C.parseVCard(vCard), {
+    name: "Jan Novák",
+    emails: ["jan@example.com", "jan@home.example"]
+  });
+});
+
+test("parseVCard: parameters on FN and lower-case property names", () => {
+  const vCard = "BEGIN:VCARD\r\nfn;CHARSET=UTF-8:Jan Novák\r\nemail;TYPE=\"work,voice\":jan@example.com\r\nEND:VCARD";
+  assert.deepEqual(C.parseVCard(vCard), { name: "Jan Novák", emails: ["jan@example.com"] });
+});
+
+test("parseVCard: folded lines and escapes", () => {
+  const vCard = [
+    "BEGIN:VCARD",
+    "FN:Novák\\, Jan\; jun",
+    " ior",
+    "EMAIL:jan.novak.with.a.very.long.address@exam",
+    " ple.com",
+    "END:VCARD"
+  ].join("\r\n");
+  assert.deepEqual(C.parseVCard(vCard), {
+    name: "Novák, Jan; junior",
+    emails: ["jan.novak.with.a.very.long.address@example.com"]
+  });
+});
+
+test("parseVCard: name from N, then ORG, when FN is missing or empty", () => {
+  assert.equal(C.parseVCard("BEGIN:VCARD\nN:Novák;Jan;Petr;Ing.;\nEMAIL:j@x.cz\nEND:VCARD").name, "Jan Petr Novák");
+  assert.equal(C.parseVCard("BEGIN:VCARD\nFN:\nN:Novák;Jan;;;\nEND:VCARD").name, "Jan Novák");
+  assert.equal(C.parseVCard("BEGIN:VCARD\nORG:Masaryk University;ICS\nEMAIL:x@muni.cz\nEND:VCARD").name, "Masaryk University");
+  assert.equal(C.parseVCard("BEGIN:VCARD\nEMAIL:x@muni.cz\nEND:VCARD").name, "");
+});
+
+test("parseVCard: duplicate and mailto: addresses", () => {
+  const vCard = "BEGIN:VCARD\nFN:Jan\nEMAIL:jan@example.com\nEMAIL;PREF=1:JAN@example.com\nEMAIL:mailto:j@example.org\nEND:VCARD";
+  assert.deepEqual(C.parseVCard(vCard).emails, ["jan@example.com", "j@example.org"]);
+});
+
+test("parseVCard: empty input", () => {
+  assert.deepEqual(C.parseVCard(""), { name: "", emails: [] });
+  assert.deepEqual(C.parseVCard(undefined), { name: "", emails: [] });
+});
+
+test("parseVCard: N with several additional names and an escaped comma", () => {
+  assert.equal(C.parseVCard("BEGIN:VCARD\nN:Novák\\, st.;Jan;Petr,Pavel;;\nEND:VCARD").name, "Jan Petr Pavel Novák, st.");
+});
