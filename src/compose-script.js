@@ -274,6 +274,14 @@
   let pointerMoved = false;
   let lastPointer = null;
   let currentContacts = [];
+  // Each keystroke after the trigger starts its own lookup, and the answers
+  // can come back late and out of order. Only the answer to the latest
+  // lookup counts; closing the list makes every pending one stale.
+  let lookupId = 0;
+  let lookupPending = false;
+  // A pick whose keys came while the first lookup was still pending (no list
+  // yet): it is done on the first contact once the answer arrives
+  let queuedPick = null;
   let currentQuery = "";
   let atTriggerRange = null;
   let triggerCharacter = "@";
@@ -554,7 +562,7 @@
     if (atInfo) {
       currentQuery = atInfo.query;
       atTriggerRange = atInfo.range;
-      fetchAndShowContacts(atInfo.query);
+      fetchAndShowContacts(atInfo.query, ++lookupId);
     } else {
       hideDropdown();
     }
@@ -648,18 +656,33 @@
   /**
    * Fetch contacts from background script and show dropdown
    */
-  async function fetchAndShowContacts(query) {
+  async function fetchAndShowContacts(query, id) {
+    lookupPending = true;
+    let contacts;
     try {
-      const contacts = await browser.runtime.sendMessage({
+      contacts = await browser.runtime.sendMessage({
         type: "getContacts",
         query: query
       });
-
-      currentContacts = contacts || [];
-      showDropdown(currentContacts);
     } catch (e) {
       console.error("Error fetching contacts:", e);
+      contacts = null;
+    }
+    // A newer lookup was started, or the list was closed (a contact picked,
+    // the trigger deleted, the message being sent): this answer is stale
+    if (id !== lookupId) return;
+    lookupPending = false;
+    if (!contacts) {
       hideDropdown();
+      return;
+    }
+
+    currentContacts = contacts;
+    showDropdown(currentContacts);
+    const pick = queuedPick;
+    queuedPick = null;
+    if (pick && currentContacts.length > 0) {
+      selectContact(0, pick);
     }
   }
 
@@ -779,6 +802,9 @@
    * Hide the dropdown by taking it out of the message body
    */
   function hideDropdown() {
+    lookupId++;
+    lookupPending = false;
+    queuedPick = null;
     list.replaceChildren();
     dropdownHost.remove();
     actionIndex = -1;
@@ -821,7 +847,18 @@
       }
     }
 
-    if (!dropdownHost.isConnected) return;
+    if (!dropdownHost.isConnected) {
+      // Ctrl+Enter and Ctrl+Shift+Enter right after "@nov", before the list
+      // first opens, would send the message with the query in it: keep the
+      // keys, and pick the first contact when the answer comes (nothing if
+      // none matches; then the same keys send as usual)
+      if (event.key === "Enter" && lookupPending && modifiers(event).ctrl) {
+        event.preventDefault();
+        event.stopPropagation();
+        queuedPick = pickFor(defaultField, modifiers(event));
+      }
+      return;
+    }
 
     setHeld(heldDuring(event), heldUsed || !MODIFIER_KEYS.has(event.key));
 
