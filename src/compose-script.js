@@ -117,7 +117,8 @@
       border-bottom: none;
     }
 
-    .at-mention-item:hover,
+    /* No :hover here: the pointer often rests over the list, and a second
+       highlighted row would hide which one the arrow keys picked */
     .at-mention-item.selected {
       background-color: #e8f0fe;
     }
@@ -149,7 +150,6 @@
         border-bottom-color: #3d3d3d;
       }
 
-      .at-mention-item:hover,
       .at-mention-item.selected {
         background-color: #3d4f6f;
       }
@@ -224,6 +224,11 @@
   // into actionOrder()), or -1 while the arrow keys move through the contacts
   let actionIndex = -1;
   let selectedIndex = -1;
+  // Whether the last mousemove really moved the pointer. Gecko also sends
+  // mouse events when the list opens or re-renders under a pointer at rest;
+  // those must not take the selection away from the arrow keys.
+  let pointerMoved = false;
+  let lastPointer = null;
   let currentContacts = [];
   let currentQuery = "";
   let atTriggerRange = null;
@@ -238,6 +243,7 @@
     document.addEventListener("input", handleInput);
     document.addEventListener("keydown", handleKeyDown, true);
     document.addEventListener("keyup", handleKeyUp, true);
+    document.addEventListener("mousemove", trackPointer, true);
     window.addEventListener("blur", () => setAltHeld(false));
     document.addEventListener("click", handleDocumentClick);
     browser.runtime.onMessage.addListener(handleMessage);
@@ -593,9 +599,11 @@
         }
       });
 
-      item.addEventListener("mouseenter", () => {
-        selectedIndex = index;
-        updateSelectedItem();
+      item.addEventListener("mousemove", () => {
+        if (pointerMoved && selectedIndex !== index) {
+          selectedIndex = index;
+          updateSelectedItem();
+        }
       });
 
       list.appendChild(item);
@@ -677,6 +685,16 @@
     currentContacts = [];
     currentQuery = "";
     atTriggerRange = null;
+  }
+
+  /**
+   * Note whether a mousemove changed the pointer position (runs before the
+   * list items' own handlers, as a capturing listener on the document)
+   */
+  function trackPointer(event) {
+    pointerMoved = !lastPointer ||
+      lastPointer.x !== event.screenX || lastPointer.y !== event.screenY;
+    lastPointer = { x: event.screenX, y: event.screenY };
   }
 
   /**
