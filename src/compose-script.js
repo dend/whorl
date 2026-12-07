@@ -19,8 +19,8 @@
       border: 1px solid #cccccc;
       border-radius: 4px;
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-      min-width: 200px;
-      max-width: 350px;
+      min-width: 340px;
+      max-width: 420px;
       display: flex;
       flex-direction: column;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -34,9 +34,9 @@
 
     .at-mention-footer {
       display: flex;
-      align-items: center;
+      flex-direction: column;
       gap: 4px;
-      padding: 4px 8px;
+      padding: 6px 8px;
       border-top: 1px solid #e0e0e0;
       font-size: 11px;
       color: #666666;
@@ -44,25 +44,58 @@
       user-select: none;
     }
 
-    .at-mention-field {
+    .at-mention-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+    }
+
+    .at-mention-action {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
       font: inherit;
-      padding: 1px 6px;
+      padding: 3px 6px;
       border: 1px solid #cccccc;
       border-radius: 3px;
       background: transparent;
-      color: inherit;
+      color: #1a1a1a;
       cursor: pointer;
+      text-align: left;
     }
 
-    .at-mention-field[aria-pressed="true"] {
-      background: #1a73e8;
+    .at-mention-action:hover {
+      background: #e8f0fe;
+    }
+
+    .at-mention-action.default {
       border-color: #1a73e8;
-      color: #ffffff;
     }
 
+    .at-mention-action[aria-disabled="true"] {
+      opacity: 0.4;
+      cursor: default;
+    }
+
+    .at-mention-action[aria-disabled="true"]:hover {
+      background: transparent;
+    }
+
+    .at-mention-key {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10px;
+      color: #666666;
+      white-space: nowrap;
+    }
+
+    .at-mention-alt .at-mention-key,
+    .at-mention-alt .at-mention-title {
+      color: #b35c00;
+    }
+
+    .at-mention-title,
     .at-mention-hint {
-      margin-left: auto;
-      padding-left: 8px;
       white-space: nowrap;
     }
 
@@ -129,13 +162,26 @@
         color: #a0a0a0;
       }
 
-      .at-mention-field {
+      .at-mention-action {
         border-color: #4a4a4a;
+        color: #e8e8e8;
       }
 
-      .at-mention-field[aria-pressed="true"] {
-        background: #3d6fb8;
-        border-color: #3d6fb8;
+      .at-mention-action:hover {
+        background: #3d4f6f;
+      }
+
+      .at-mention-action.default {
+        border-color: #5b8fd9;
+      }
+
+      .at-mention-key {
+        color: #a0a0a0;
+      }
+
+      .at-mention-alt .at-mention-key,
+      .at-mention-alt .at-mention-title {
+        color: #f0a050;
       }
     }
   `;
@@ -144,18 +190,30 @@
   // links whose class starts with "moz-txt" (Thunderbird's own generated links).
   const MENTION_LINK_CLASS = "moz-txt-link-abbreviated";
 
-  // Recipient fields offered in the dropdown footer, with their labels
-  const FIELD_LABELS = { to: "To", cc: "Cc", none: "None" };
+  // What picking a contact can do, as the dropdown footer names it
+  const ACTION_LABELS = { to: "To", cc: "Cc", none: "Mention only", bcc: "Bcc" };
+
+  // Shortcuts are written the way the platform writes them. On macOS, Command
+  // takes the place of Ctrl, as it does in Thunderbird's own shortcuts.
+  const IS_MAC = /^Mac/.test(navigator.platform);
+  const KEY_NAMES = IS_MAC
+    ? { ctrl: "\u2318", shift: "\u21E7", alt: "\u2325", enter: "\u21A9", join: "" }
+    : { ctrl: "Ctrl", shift: "Shift", alt: "Alt", enter: "Enter", join: "+" };
+
+  const { pickFor, shortcutActions, shortcutFor } = WhorlContacts;
 
   // State
   let dropdownHost = null;
   let dropdown = null;
   let list = null;
+  let footer = null;
+  let footerTitle = null;
   let footerButtons = {};
   let hint = null;
-  // Where the next mentioned contact is added; starts at the default from the
-  // settings and keeps what is chosen in the footer for this compose window
-  let recipientField = "to";
+  // What Enter does, from the settings: "to", "cc" or "none"
+  let defaultField = "to";
+  // Whether Alt is held: picking then only adds the recipient
+  let altHeld = false;
   let selectedIndex = -1;
   let currentContacts = [];
   let currentQuery = "";
@@ -170,6 +228,8 @@
     removeStaleDropdowns();
     document.addEventListener("input", handleInput);
     document.addEventListener("keydown", handleKeyDown, true);
+    document.addEventListener("keyup", handleKeyUp, true);
+    window.addEventListener("blur", () => setAltHeld(false));
     document.addEventListener("click", handleDocumentClick);
     browser.runtime.onMessage.addListener(handleMessage);
     createDropdown();
@@ -196,8 +256,8 @@
       if (settings && settings.triggerCharacter) {
         triggerCharacter = settings.triggerCharacter;
       }
-      if (settings && settings.addRecipientTo in FIELD_LABELS) {
-        recipientField = settings.addRecipientTo;
+      if (settings && settings.addRecipientTo) {
+        defaultField = shortcutActions(settings.addRecipientTo).plain;
       }
     } catch (e) {
       console.error("Error loading settings:", e);
@@ -224,53 +284,102 @@
     list = document.createElement("div");
     list.className = "at-mention-list";
 
-    const footer = document.createElement("div");
+    footer = document.createElement("div");
     footer.className = "at-mention-footer";
-    const label = document.createElement("span");
-    label.textContent = "Add to:";
-    footer.appendChild(label);
+    footerTitle = document.createElement("span");
+    footerTitle.className = "at-mention-title";
+    const actions = document.createElement("div");
+    actions.className = "at-mention-actions";
+    hint = document.createElement("span");
+    hint.className = "at-mention-hint";
 
     footerButtons = {};
-    for (const [field, text] of Object.entries(FIELD_LABELS)) {
+    for (const field of Object.keys(ACTION_LABELS)) {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "at-mention-field";
-      button.textContent = text;
+      button.className = "at-mention-action";
+      const label = document.createElement("span");
+      label.textContent = ACTION_LABELS[field];
+      const key = document.createElement("kbd");
+      key.className = "at-mention-key";
+      button.append(label, key);
       // mousedown, with the default prevented, keeps the caret in the message
       button.addEventListener("mousedown", (e) => {
         e.preventDefault();
-        recipientField = field;
-        updateFooter();
+        if (e.button !== 0 || (e.altKey && field === "none")) return;
+        selectContact(selectedIndex, { field, mention: !e.altKey });
       });
       footerButtons[field] = button;
-      footer.appendChild(button);
     }
 
-    hint = document.createElement("span");
-    hint.className = "at-mention-hint";
-    footer.appendChild(hint);
-
+    footer.append(footerTitle, actions, hint);
     dropdown.append(list, footer);
     shadow.append(style, dropdown);
     updateFooter();
   }
 
   /**
-   * The field Shift+Enter, Shift+Tab and Shift+click add a contact to:
-   * Cc when To is selected, To otherwise
+   * The text of a shortcut, such as "Ctrl+Shift+Enter"
    */
-  function alternateField() {
-    return recipientField === "to" ? "cc" : "to";
+  function shortcutText({ shift, ctrl }, alt) {
+    const keys = [];
+    if (alt) keys.push(KEY_NAMES.alt);
+    if (ctrl) keys.push(KEY_NAMES.ctrl);
+    if (shift) keys.push(KEY_NAMES.shift);
+    keys.push(KEY_NAMES.enter);
+    return keys.join(KEY_NAMES.join);
   }
 
   /**
-   * Show the selected recipient field and the Shift shortcut in the footer
+   * Lay the footer out for the default field and the state of Alt: the
+   * actions in shortcut order (Enter, Shift+Enter, Ctrl+Enter,
+   * Ctrl+Shift+Enter), each with its shortcut; with Alt held, the shortcuts
+   * carry Alt and only add the recipient, so mention-only is off
    */
   function updateFooter() {
+    const order = shortcutActions(defaultField);
+    const actions = footer.querySelector(".at-mention-actions");
+    actions.replaceChildren(
+      ...[order.plain, order.shift, order.ctrl, order.ctrlShift].map((f) => footerButtons[f])
+    );
     for (const [field, button] of Object.entries(footerButtons)) {
-      button.setAttribute("aria-pressed", String(field === recipientField));
+      const off = altHeld && field === "none";
+      button.classList.toggle("default", field === defaultField);
+      button.setAttribute("aria-disabled", String(off));
+      const key = shortcutText(shortcutFor(defaultField, field), altHeld);
+      button.querySelector(".at-mention-key").textContent = off ? "" : key;
+      button.title = field === "none"
+        ? `Mention without adding a recipient (${key})`
+        : altHeld
+          ? `Add to ${ACTION_LABELS[field]} without a mention (${key})`
+          : `Mention and add to ${ACTION_LABELS[field]} (${key}; with ${KEY_NAMES.alt}: no mention)`;
     }
-    hint.textContent = `Shift+Enter: ${FIELD_LABELS[alternateField()]}`;
+    footer.classList.toggle("at-mention-alt", altHeld);
+    footerTitle.textContent = altHeld ? "Add to recipients, no mention:" : "Mention and add to:";
+    hint.textContent = altHeld
+      ? `Release ${KEY_NAMES.alt} to mention as well`
+      : `Hold ${KEY_NAMES.alt} to add a recipient without the mention`;
+  }
+
+  /**
+   * Follow the Alt key while the dropdown is open
+   */
+  function setAltHeld(held) {
+    if (held !== altHeld) {
+      altHeld = held;
+      updateFooter();
+    }
+  }
+
+  /**
+   * The modifiers of a key or mouse event, with Command as Ctrl on macOS
+   */
+  function modifiers(event) {
+    return {
+      shift: event.shiftKey,
+      ctrl: IS_MAC ? event.metaKey : event.ctrlKey,
+      alt: event.altKey
+    };
   }
 
   /**
@@ -436,7 +545,11 @@
 
       item.addEventListener("mousedown", (e) => {
         e.preventDefault();
-        selectContact(index, e.shiftKey ? alternateField() : recipientField);
+        if (e.button !== 0) return;
+        const pick = pickFor(defaultField, modifiers(e));
+        if (pick) {
+          selectContact(index, pick);
+        }
       });
 
       item.addEventListener("mouseenter", () => {
@@ -488,13 +601,15 @@
       left = 10;
     }
 
-    if (left + 250 > viewportWidth) {
-      left = Math.max(10, viewportWidth - 260);
+    // The dropdown is in the document by now, so it can be measured
+    const { width, height } = dropdown.getBoundingClientRect();
+
+    if (left + width + 10 > viewportWidth) {
+      left = Math.max(10, viewportWidth - width - 10);
     }
 
-    // The list is at most 200px high, the footer adds about 30px
-    if (top + 230 > viewportHeight) {
-      top = Math.max(10, rect.top - 240);
+    if (top + height > viewportHeight) {
+      top = Math.max(10, rect.top - height - 10);
     }
 
     if (top < 10) {
@@ -511,6 +626,7 @@
   function hideDropdown() {
     list.replaceChildren();
     dropdownHost.remove();
+    setAltHeld(false);
     selectedIndex = -1;
     currentContacts = [];
     currentQuery = "";
@@ -540,6 +656,8 @@
 
     if (!dropdownHost.isConnected) return;
 
+    setAltHeld(event.altKey);
+
     switch (event.key) {
       case "ArrowDown":
         event.preventDefault();
@@ -558,8 +676,14 @@
       case "Enter":
       case "Tab":
         if (selectedIndex >= 0 && currentContacts.length > 0) {
+          // Ctrl+Enter and Ctrl+Shift+Enter send the message in Thunderbird:
+          // the key must not get past the dropdown
           event.preventDefault();
-          selectContact(selectedIndex, event.shiftKey ? alternateField() : recipientField);
+          event.stopPropagation();
+          const pick = pickFor(defaultField, modifiers(event));
+          if (pick) {
+            selectContact(selectedIndex, pick);
+          }
         }
         break;
 
@@ -568,6 +692,19 @@
         hideDropdown();
         break;
     }
+  }
+
+  /**
+   * Follow the release of Alt. Releasing Alt on its own would also move the
+   * focus to the menu bar, away from the message, so that is held back while
+   * the dropdown is open.
+   */
+  function handleKeyUp(event) {
+    if (!dropdownHost.isConnected) return;
+    if (event.key === "Alt") {
+      event.preventDefault();
+    }
+    setAltHeld(event.altKey && event.key !== "Alt");
   }
 
   /**
@@ -581,16 +718,60 @@
   }
 
   /**
-   * Select a contact, insert the mention and add the contact to the given
-   * recipient field ("to", "cc" or "none")
+   * Pick a contact: {field, mention} says whether to insert the mention and
+   * which recipient field to put the contact in ("to", "cc", "bcc", or "none"
+   * for no field). Without the mention, the typed trigger and query are
+   * removed, so the contact only lands among the recipients.
    */
-  async function selectContact(index, field) {
+  async function selectContact(index, { field, mention }) {
     const contact = currentContacts[index];
     if (!contact || !atTriggerRange) return;
 
     const displayName = contact.name || contact.email;
     const email = contact.email;
 
+    if (mention) {
+      insertMention(displayName, email);
+    } else {
+      removeTypedQuery();
+    }
+
+    if (field === "none") {
+      return;
+    }
+    try {
+      await browser.runtime.sendMessage({
+        type: "addRecipient",
+        email: email,
+        name: displayName,
+        field: field
+      });
+    } catch (e) {
+      console.error(`Error adding recipient to ${field}:`, e);
+    }
+  }
+
+  /**
+   * Take the typed trigger and query out of the message and close the
+   * dropdown, leaving the caret where they were
+   */
+  function removeTypedQuery() {
+    const range = atTriggerRange;
+    hideDropdown();
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    // Delete through the editor, so the deletion can be undone
+    if (!document.execCommand("delete", false)) {
+      range.deleteContents();
+    }
+  }
+
+  /**
+   * Replace the typed trigger and query with a mention of the contact and
+   * close the dropdown
+   */
+  function insertMention(displayName, email) {
     const mentionSpan = document.createElement("span");
     mentionSpan.className = "at-mention";
     mentionSpan.contentEditable = "false";
@@ -622,20 +803,6 @@
       selection.removeAllRanges();
       selection.addRange(newRange);
     });
-
-    if (field === "none") {
-      return;
-    }
-    try {
-      await browser.runtime.sendMessage({
-        type: "addMentionedRecipient",
-        email: email,
-        name: displayName,
-        field: field
-      });
-    } catch (e) {
-      console.error(`Error adding recipient to ${field}:`, e);
-    }
   }
 
   /**

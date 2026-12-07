@@ -277,6 +277,47 @@ const WhorlContacts = (() => {
     return RECIPIENT_FIELDS.includes(value) ? value : "to";
   }
 
+  /**
+   * What each Enter shortcut does with the picked contact, given the default
+   * field from the settings: Enter does the default, Shift+Enter and
+   * Ctrl+Enter the other two of To, Cc and mention-only ("none"), in that
+   * order, and Ctrl+Shift+Enter adds to Bcc. With the default To, that is
+   * Cc for Shift+Enter and mention-only for Ctrl+Enter.
+   */
+  function shortcutActions(defaultField) {
+    const first = resolveRecipientField(defaultField);
+    const [second, third] = RECIPIENT_FIELDS.filter((field) => field !== first);
+    return Object.freeze({ plain: first, shift: second, ctrl: third, ctrlShift: "bcc" });
+  }
+
+  /**
+   * The modifiers that pick a contact for the given field: {shift, ctrl}
+   */
+  function shortcutFor(defaultField, field) {
+    const actions = shortcutActions(defaultField);
+    if (field === actions.plain) return { shift: false, ctrl: false };
+    if (field === actions.shift) return { shift: true, ctrl: false };
+    if (field === actions.ctrl) return { shift: false, ctrl: true };
+    return { shift: true, ctrl: true };
+  }
+
+  /**
+   * What a key or click with these modifiers does with the picked contact:
+   * {field, mention}. Alt adds the contact to To, Cc or Bcc without
+   * mentioning it; Alt with the mention-only shortcut would do nothing at
+   * all, so it gives null.
+   */
+  function pickFor(defaultField, { shift = false, ctrl = false, alt = false } = {}) {
+    const actions = shortcutActions(defaultField);
+    const field = ctrl
+      ? (shift ? actions.ctrlShift : actions.ctrl)
+      : (shift ? actions.shift : actions.plain);
+    if (alt && field === "none") {
+      return null;
+    }
+    return { field, mention: !alt };
+  }
+
   return Object.freeze({
     cleanHeaderText,
     isValidAddress,
@@ -289,6 +330,9 @@ const WhorlContacts = (() => {
     matchRank,
     isBlocked,
     RECIPIENT_FIELDS,
-    resolveRecipientField
+    resolveRecipientField,
+    shortcutActions,
+    shortcutFor,
+    pickFor
   });
 })();

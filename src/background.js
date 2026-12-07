@@ -64,7 +64,7 @@ async function registerComposeScripts() {
   await browser.scripting.compose.registerScripts([
     {
       id: "whorl-compose",
-      js: ["compose-script.js"],
+      js: ["contacts.js", "compose-script.js"],
       css: ["compose-styles.css"]
     }
   ]);
@@ -127,15 +127,14 @@ browser.runtime.onMessage.addListener((message, sender) => {
     return getContactsForCompose(tabId, message.query);
   }
 
-  if (message.type === "addMentionedRecipient") {
+  if (message.type === "addRecipient") {
     if (!tabId) {
       console.error("No tab ID available from sender");
       return Promise.resolve();
     }
-    // The compose window picks the field: the default from the settings, or
-    // what was chosen in the dropdown
-    if (message.field === "to" || message.field === "cc") {
-      return addMentionedRecipient(tabId, message.email, message.name, message.field);
+    // The compose window picks the field, by the key or button used
+    if (["to", "cc", "bcc"].includes(message.field)) {
+      return addRecipient(tabId, message.email, message.name, message.field);
     }
     return Promise.resolve();
   }
@@ -151,15 +150,12 @@ browser.runtime.onMessage.addListener((message, sender) => {
 });
 
 /**
- * Make sure a mentioned contact is among the recipients, in the given field
- * ("to" or "cc"):
- * - To: if already in To, do nothing; if in Cc or Bcc, move to To; otherwise
- *   add to To
- * - Cc: if already in To or Cc, do nothing (a mention never demotes someone
- *   from To); if in Bcc, move to Cc, since the mention shows them anyway;
- *   otherwise add to Cc
+ * Put a contact among the recipients in the given field ("to", "cc" or
+ * "bcc"), which the user has just chosen: if the address is in another field,
+ * it moves; if it is already in that field, it stays where it is, as it is
+ * written there.
  */
-async function addMentionedRecipient(tabId, email, name, field) {
+async function addRecipient(tabId, email, name, field) {
   try {
     const formattedRecipient = formatRecipient(name, email);
     if (!formattedRecipient) {
@@ -175,23 +171,21 @@ async function addMentionedRecipient(tabId, email, name, field) {
       return Boolean(parsed) && parsed.email.toLowerCase() === emailLower;
     };
 
-    const to = details.to || [];
-    const cc = details.cc || [];
-    const bcc = details.bcc || [];
-
-    // Fields where the address may stay, and fields it has to leave
-    const keepIn = field === "to" ? [to] : [to, cc];
-    if (keepIn.some((recipients) => recipients.some(isThisAddress))) {
-      return;
+    const update = {};
+    for (const other of ["to", "cc", "bcc"]) {
+      const recipients = details[other] || [];
+      if (other === field) {
+        if (!recipients.some(isThisAddress)) {
+          update[field] = [...recipients, formattedRecipient];
+        }
+      } else if (recipients.some(isThisAddress)) {
+        update[other] = recipients.filter((r) => !isThisAddress(r));
+      }
     }
 
-    const update = {
-      cc: cc.filter((r) => !isThisAddress(r)),
-      bcc: bcc.filter((r) => !isThisAddress(r))
-    };
-    update[field] = [...(field === "to" ? to : update.cc), formattedRecipient];
-
-    await browser.compose.setComposeDetails(tabId, update);
+    if (Object.keys(update).length > 0) {
+      await browser.compose.setComposeDetails(tabId, update);
+    }
   } catch (e) {
     console.error(`Error adding recipient to ${field}:`, e);
   }

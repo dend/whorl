@@ -203,3 +203,30 @@ test("resolveRecipientField: accepts to, cc and none, falls back to to", () => {
     assert.equal(C.resolveRecipientField(value), "to");
   }
 });
+
+test("shortcutActions: Enter does the default, Shift and Ctrl the other two, Ctrl+Shift adds to Bcc", () => {
+  assert.deepEqual({ ...C.shortcutActions("to") }, { plain: "to", shift: "cc", ctrl: "none", ctrlShift: "bcc" });
+  assert.deepEqual({ ...C.shortcutActions("cc") }, { plain: "cc", shift: "to", ctrl: "none", ctrlShift: "bcc" });
+  assert.deepEqual({ ...C.shortcutActions("none") }, { plain: "none", shift: "to", ctrl: "cc", ctrlShift: "bcc" });
+  assert.deepEqual({ ...C.shortcutActions("bogus") }, { ...C.shortcutActions("to") });
+});
+
+test("shortcutFor: the modifiers of each field's shortcut", () => {
+  for (const def of ["to", "cc", "none"]) {
+    for (const field of ["to", "cc", "none", "bcc"]) {
+      const { shift, ctrl } = C.shortcutFor(def, field);
+      assert.equal(C.pickFor(def, { shift, ctrl }).field, field, `${def}/${field}`);
+    }
+  }
+});
+
+test("pickFor: Alt adds to the field without the mention, and does nothing for mention-only", () => {
+  assert.deepEqual({ ...C.pickFor("to", {}) }, { field: "to", mention: true });
+  assert.deepEqual({ ...C.pickFor("to", { shift: true }) }, { field: "cc", mention: true });
+  assert.deepEqual({ ...C.pickFor("to", { ctrl: true }) }, { field: "none", mention: true });
+  assert.deepEqual({ ...C.pickFor("to", { ctrl: true, shift: true }) }, { field: "bcc", mention: true });
+  assert.deepEqual({ ...C.pickFor("to", { alt: true }) }, { field: "to", mention: false });
+  assert.deepEqual({ ...C.pickFor("cc", { alt: true, shift: true }) }, { field: "to", mention: false });
+  assert.deepEqual({ ...C.pickFor("to", { alt: true, ctrl: true, shift: true }) }, { field: "bcc", mention: false });
+  assert.equal(C.pickFor("to", { alt: true, ctrl: true }), null);
+});

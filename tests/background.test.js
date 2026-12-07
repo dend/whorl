@@ -75,33 +75,38 @@ test("getContacts: blocklist, maxResults and custom contacts", async () => {
   assert.deepEqual(await send({ type: "getContacts", query: "clov" }), [{ name: "Custom Člověk", email: "custom@example.com" }]);
 });
 
-async function mention(compose, field, name = "Novák, Jan", email = "jan@example.com") {
+async function addTo(compose, field, name = "Novák, Jan", email = "jan@example.com") {
   const { state, send } = await loadBackground({ compose });
-  await send({ type: "addMentionedRecipient", email, name, field });
+  await send({ type: "addRecipient", email, name, field });
   return plain({ to: state.compose.to, cc: state.compose.cc, bcc: state.compose.bcc });
 }
 
 const JAN = '"Novák, Jan" <jan@example.com>';
 
-test("addMentionedRecipient to To: adds with a quoted name, moves out of Cc and Bcc", async () => {
-  assert.deepEqual(await mention({ to: ["a@x.cz"] }, "to"), { to: ["a@x.cz", JAN], cc: [], bcc: [] });
-  assert.deepEqual(await mention({ cc: ["jan@example.com", "b@x.cz"] }, "to"), { to: [JAN], cc: ["b@x.cz"], bcc: [] });
-  assert.deepEqual(await mention({ bcc: ["Jan <JAN@example.com>"] }, "to"), { to: [JAN], cc: [], bcc: [] });
-  assert.deepEqual(await mention({ to: ["Jan <jan@example.com>"] }, "to"), { to: ["Jan <jan@example.com>"], cc: [], bcc: [] });
+test("addRecipient: adds to the chosen field with a quoted name", async () => {
+  assert.deepEqual(await addTo({ to: ["a@x.cz"] }, "to"), { to: ["a@x.cz", JAN], cc: [], bcc: [] });
+  assert.deepEqual(await addTo({ to: ["a@x.cz"] }, "cc"), { to: ["a@x.cz"], cc: [JAN], bcc: [] });
+  assert.deepEqual(await addTo({ to: ["a@x.cz"] }, "bcc"), { to: ["a@x.cz"], cc: [], bcc: [JAN] });
 });
 
-test("addMentionedRecipient to Cc: adds, moves out of Bcc, never demotes from To", async () => {
-  assert.deepEqual(await mention({ to: ["a@x.cz"] }, "cc"), { to: ["a@x.cz"], cc: [JAN], bcc: [] });
-  assert.deepEqual(await mention({ bcc: ["jan@example.com", "b@x.cz"] }, "cc"), { to: [], cc: [JAN], bcc: ["b@x.cz"] });
-  assert.deepEqual(await mention({ to: ["jan@example.com"] }, "cc"), { to: ["jan@example.com"], cc: [], bcc: [] });
-  assert.deepEqual(await mention({ cc: ["jan@example.com"] }, "cc"), { to: [], cc: ["jan@example.com"], bcc: [] });
+test("addRecipient: moves the address out of every other field, whichever is chosen", async () => {
+  assert.deepEqual(await addTo({ cc: ["jan@example.com", "b@x.cz"] }, "to"), { to: [JAN], cc: ["b@x.cz"], bcc: [] });
+  assert.deepEqual(await addTo({ bcc: ["Jan <JAN@example.com>"] }, "to"), { to: [JAN], cc: [], bcc: [] });
+  assert.deepEqual(await addTo({ to: ["jan@example.com", "a@x.cz"] }, "cc"), { to: ["a@x.cz"], cc: [JAN], bcc: [] });
+  assert.deepEqual(await addTo({ bcc: ["jan@example.com", "b@x.cz"] }, "cc"), { to: [], cc: [JAN], bcc: ["b@x.cz"] });
+  assert.deepEqual(await addTo({ to: ["jan@example.com"], cc: ["Jan <jan@example.com>"] }, "bcc"), { to: [], cc: [], bcc: [JAN] });
 });
 
-test("addMentionedRecipient: unknown fields and unusable addresses change nothing", async () => {
-  for (const field of ["none", "bcc", undefined, "to;cc"]) {
-    assert.deepEqual(await mention({ to: ["a@x.cz"] }, field), { to: ["a@x.cz"], cc: [], bcc: [] }, String(field));
+test("addRecipient: an address already in the chosen field stays as it is written", async () => {
+  assert.deepEqual(await addTo({ to: ["Jan <jan@example.com>"] }, "to"), { to: ["Jan <jan@example.com>"], cc: [], bcc: [] });
+  assert.deepEqual(await addTo({ cc: ["jan@example.com"], bcc: ["jan@example.com"] }, "cc"), { to: [], cc: ["jan@example.com"], bcc: [] });
+});
+
+test("addRecipient: unknown fields and unusable addresses change nothing", async () => {
+  for (const field of ["none", undefined, "to;cc", "TO", "from"]) {
+    assert.deepEqual(await addTo({ to: ["a@x.cz"] }, field), { to: ["a@x.cz"], cc: [], bcc: [] }, String(field));
   }
-  assert.deepEqual(await mention({}, "to", "Evil", "x@y.cz\r\nBcc: z@w.cz"), { to: [], cc: [], bcc: [] });
+  assert.deepEqual(await addTo({}, "to", "Evil", "x@y.cz\r\nBcc: z@w.cz"), { to: [], cc: [], bcc: [] });
 });
 
 test("getSettings: hands the compose window the trigger and the recipient field", async () => {
