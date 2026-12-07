@@ -17,11 +17,11 @@
 - Every address of a contact is offered, not only the first two, and the search ignores case and diacritics: `@ruz` finds Růžička. Several words narrow the search down (`@jan nov`).
 - A blocklist keeps contacts out of the suggestions.
 - The trigger character can be changed from `@` to something else.
-- Every action has a shortcut, shown at the bottom of the suggestion list: Enter mentions the contact and adds it to the default field (To, unless the settings say otherwise), Shift+Enter to the other of To and Cc, Ctrl+Enter only mentions it, and Ctrl+Shift+Enter adds it to Bcc. On macOS, Command takes the place of Ctrl.
+- Every action has a shortcut, shown at the bottom of the suggestion list: Enter mentions the contact and adds it to the default field (To, unless the settings say otherwise), Shift+Enter to the other of To and Cc, Ctrl+Enter only mentions it, and Ctrl+Shift+Enter adds it to Bcc. On macOS, Command takes the place of Ctrl. While Ctrl or Shift is held, the actions they lead to are highlighted, the held keys in bold.
 - Add Alt to the To, Cc or Bcc shortcut to add the contact to that field without the mention: the typed `@query` goes away, so you can add a recipient without leaving the message body. Holding Alt shows this in the list.
 - A contact who is already a recipient moves to the field you chose.
 - The dropdown and the settings page follow Thunderbird's light or dark theme.
-- Arrow keys move through the list, Enter picks a contact (with the modifiers above), and Escape closes the list. Tab moves to the actions at the bottom of the list: the arrow keys choose one, Enter does it (Alt+Enter without the mention), and Shift+Tab goes back to the contacts. Clicking a contact or an action works too, with the same modifiers.
+- Arrow keys move through the list, Enter picks a contact (with the modifiers above), and Escape closes the list. Tab moves to the actions at the bottom of the list: the arrow keys choose one, Enter does it (Alt+Enter without the mention), and Tab (or Shift+Tab) goes back to the contacts. Clicking a contact or an action works too, with the same modifiers.
 
 ## Requirements
 
@@ -48,8 +48,8 @@
 
 1. Start a new message or a reply.
 2. In the body, type `@` and the start of a name or email address.
-3. Pick a contact with the arrow keys and Enter or Tab, or click it.
-4. The bottom of the list shows what each shortcut does: Enter, Shift+Enter, Ctrl+Enter (mention only) and Ctrl+Shift+Enter (Bcc). Hold Alt to add the contact to To, Cc or Bcc without a mention. Or press Tab, choose an action with the arrow keys and press Enter.
+3. Pick a contact with the arrow keys and Enter, or click it.
+4. The bottom of the list shows what each shortcut does: Enter, Shift+Enter, Ctrl+Enter (mention only) and Ctrl+Shift+Enter (Bcc). Hold Alt to add the contact to To, Cc or Bcc without a mention. Rather not hold several keys at once? Press Tab, choose an action with the arrow keys and press Enter; Tab again goes back to the contacts.
 
 The mention links to the person's email address, and they're added to the chosen field, or moved there if they are in another one. If the message goes out as plain text, the mention is just `@Name`.
 
