@@ -28,7 +28,7 @@
     }
 
     .at-mention-list {
-      max-height: 200px;
+      max-height: 260px;
       overflow-y: auto;
     }
 
@@ -69,8 +69,14 @@
       background: #e8f0fe;
     }
 
+    .at-mention-action.focused {
+      background: #e8f0fe;
+      outline: 2px solid #1a73e8;
+      outline-offset: -1px;
+    }
+
     .at-mention-action.default {
-      border-color: #1a73e8;
+      font-weight: 600;
     }
 
     .at-mention-action[aria-disabled="true"] {
@@ -94,8 +100,7 @@
       color: #b35c00;
     }
 
-    .at-mention-title,
-    .at-mention-hint {
+    .at-mention-title {
       white-space: nowrap;
     }
 
@@ -167,12 +172,13 @@
         color: #e8e8e8;
       }
 
-      .at-mention-action:hover {
+      .at-mention-action:hover,
+      .at-mention-action.focused {
         background: #3d4f6f;
       }
 
-      .at-mention-action.default {
-        border-color: #5b8fd9;
+      .at-mention-action.focused {
+        outline-color: #5b8fd9;
       }
 
       .at-mention-key {
@@ -214,6 +220,9 @@
   let defaultField = "to";
   // Whether Alt is held: picking then only adds the recipient
   let altHeld = false;
+  // The action chosen with the keyboard at the bottom of the list (an index
+  // into actionOrder()), or -1 while the arrow keys move through the contacts
+  let actionIndex = -1;
   let selectedIndex = -1;
   let currentContacts = [];
   let currentQuery = "";
@@ -337,14 +346,13 @@
    * carry Alt and only add the recipient, so mention-only is off
    */
   function updateFooter() {
-    const order = shortcutActions(defaultField);
+    const order = actionOrder();
     const actions = footer.querySelector(".at-mention-actions");
-    actions.replaceChildren(
-      ...[order.plain, order.shift, order.ctrl, order.ctrlShift].map((f) => footerButtons[f])
-    );
+    actions.replaceChildren(...order.map((f) => footerButtons[f]));
     for (const [field, button] of Object.entries(footerButtons)) {
       const off = altHeld && field === "none";
       button.classList.toggle("default", field === defaultField);
+      button.classList.toggle("focused", order.indexOf(field) === actionIndex);
       button.setAttribute("aria-disabled", String(off));
       const key = shortcutText(shortcutFor(defaultField, field), altHeld);
       button.querySelector(".at-mention-key").textContent = off ? "" : key;
@@ -356,9 +364,42 @@
     }
     footer.classList.toggle("at-mention-alt", altHeld);
     footerTitle.textContent = altHeld ? "Add to recipients, no mention:" : "Mention and add to:";
-    hint.textContent = altHeld
+    const altHint = altHeld
       ? `Release ${KEY_NAMES.alt} to mention as well`
-      : `Hold ${KEY_NAMES.alt} to add a recipient without the mention`;
+      : `Hold ${KEY_NAMES.alt}: no mention`;
+    hint.textContent = actionIndex < 0
+      ? `Tab: choose an action \u00B7 ${altHint}`
+      : `Arrows, ${KEY_NAMES.enter}: choose, do \u00B7 Tab: back \u00B7 ${altHint}`;
+  }
+
+  /**
+   * The actions at the bottom of the list, in shortcut order (Enter,
+   * Shift+Enter, Ctrl+Enter, Ctrl+Shift+Enter), laid out two per row
+   */
+  function actionOrder() {
+    const order = shortcutActions(defaultField);
+    return [order.plain, order.shift, order.ctrl, order.ctrlShift];
+  }
+
+  /**
+   * Move the keyboard choice to an action, or back to the contacts with -1
+   */
+  function setActionIndex(index) {
+    actionIndex = index;
+    updateFooter();
+  }
+
+  /**
+   * Arrow keys among the actions, two per row. They stop at the edges: only
+   * Tab and Shift+Tab go back to the contacts, so holding an arrow key
+   * cannot leave the actions by accident.
+   */
+  function moveAmongActions(key) {
+    const i = actionIndex;
+    if (key === "ArrowLeft" && i % 2 === 1) setActionIndex(i - 1);
+    if (key === "ArrowRight" && i % 2 === 0) setActionIndex(i + 1);
+    if (key === "ArrowDown" && i < 2) setActionIndex(i + 2);
+    if (key === "ArrowUp" && i >= 2) setActionIndex(i - 2);
   }
 
   /**
@@ -567,6 +608,9 @@
     positionDropdown();
     selectedIndex = 0;
     updateSelectedItem();
+    if (actionIndex !== -1) {
+      setActionIndex(-1);
+    }
   }
 
   /**
@@ -626,7 +670,9 @@
   function hideDropdown() {
     list.replaceChildren();
     dropdownHost.remove();
-    setAltHeld(false);
+    actionIndex = -1;
+    altHeld = false;
+    updateFooter();
     selectedIndex = -1;
     currentContacts = [];
     currentQuery = "";
@@ -658,6 +704,11 @@
 
     setAltHeld(event.altKey);
 
+    if (actionIndex >= 0) {
+      handleActionKey(event);
+      return;
+    }
+
     switch (event.key) {
       case "ArrowDown":
         event.preventDefault();
@@ -674,7 +725,6 @@
         break;
 
       case "Enter":
-      case "Tab":
         if (selectedIndex >= 0 && currentContacts.length > 0) {
           // Ctrl+Enter and Ctrl+Shift+Enter send the message in Thunderbird:
           // the key must not get past the dropdown
@@ -686,6 +736,56 @@
           }
         }
         break;
+
+      case "Tab":
+        // Tab and Shift+Tab switch between the contacts and the actions:
+        // with only two places to go, both directions lead to the other one
+        event.preventDefault();
+        event.stopPropagation();
+        if (selectedIndex >= 0) {
+          setActionIndex(0);
+        }
+        break;
+
+      case "Escape":
+        event.preventDefault();
+        hideDropdown();
+        break;
+    }
+  }
+
+  /**
+   * Keys while an action at the bottom of the list is chosen: the arrows move
+   * among the actions, Enter does the chosen one for the selected contact
+   * (with Alt, without the mention), Tab or Shift+Tab goes back to the
+   * contacts
+   */
+  function handleActionKey(event) {
+    switch (event.key) {
+      case "ArrowLeft":
+      case "ArrowRight":
+      case "ArrowUp":
+      case "ArrowDown":
+        event.preventDefault();
+        moveAmongActions(event.key);
+        break;
+
+      case "Tab":
+        event.preventDefault();
+        event.stopPropagation();
+        setActionIndex(-1);
+        break;
+
+      case "Enter": {
+        // Never let Enter through: with Ctrl it sends the message
+        event.preventDefault();
+        event.stopPropagation();
+        const field = actionOrder()[actionIndex];
+        if (!(event.altKey && field === "none")) {
+          selectContact(selectedIndex, { field, mention: !event.altKey });
+        }
+        break;
+      }
 
       case "Escape":
         event.preventDefault();
