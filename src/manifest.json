@@ -12,7 +12,7 @@
   },
   "permissions": ["compose", "addressBooks", "scripting", "storage"],
   "background": {
-    "scripts": ["background.js"]
+    "scripts": ["contacts.js", "background.js"]
   },
   "options_ui": {
     "page": "options.html",

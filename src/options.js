@@ -8,10 +8,11 @@ const DEFAULT_SETTINGS = {
   customContacts: [],
   blocklist: [],
   maxResults: 10,
-  autoAddRecipient: true,
+  addRecipientTo: "to",
   searchAddressBooks: true,
   searchRecipients: true,
   searchCustomContacts: true,
+  searchCardBook: true,
   triggerCharacter: "@"
 };
 
@@ -46,10 +47,11 @@ function cacheElements() {
   elements = {
     triggerCharacter: document.getElementById("triggerCharacter"),
     maxResults: document.getElementById("maxResults"),
-    autoAddRecipient: document.getElementById("autoAddRecipient"),
+    addRecipientTo: document.getElementById("addRecipientTo"),
     searchAddressBooks: document.getElementById("searchAddressBooks"),
     searchRecipients: document.getElementById("searchRecipients"),
     searchCustomContacts: document.getElementById("searchCustomContacts"),
+    searchCardBook: document.getElementById("searchCardBook"),
     customContactsList: document.getElementById("customContactsList"),
     newContactName: document.getElementById("newContactName"),
     newContactEmail: document.getElementById("newContactEmail"),
@@ -89,10 +91,11 @@ async function loadSettings() {
     // General settings
     elements.triggerCharacter.value = result.triggerCharacter;
     elements.maxResults.value = result.maxResults;
-    elements.autoAddRecipient.checked = result.autoAddRecipient;
+    elements.addRecipientTo.value = WhorlContacts.resolveRecipientField(result.addRecipientTo);
     elements.searchAddressBooks.checked = result.searchAddressBooks;
     elements.searchRecipients.checked = result.searchRecipients;
     elements.searchCustomContacts.checked = result.searchCustomContacts;
+    elements.searchCardBook.checked = result.searchCardBook;
 
     // Custom contacts
     renderCustomContacts(result.customContacts);
@@ -113,10 +116,11 @@ async function saveSettings() {
     const settings = {
       triggerCharacter: elements.triggerCharacter.value || "@",
       maxResults: parseInt(elements.maxResults.value, 10) || 10,
-      autoAddRecipient: elements.autoAddRecipient.checked,
+      addRecipientTo: WhorlContacts.resolveRecipientField(elements.addRecipientTo.value),
       searchAddressBooks: elements.searchAddressBooks.checked,
       searchRecipients: elements.searchRecipients.checked,
       searchCustomContacts: elements.searchCustomContacts.checked,
+      searchCardBook: elements.searchCardBook.checked,
       customContacts: getCustomContactsFromUI(),
       blocklist: getBlocklistFromUI()
     };

@@ -126,6 +126,12 @@ h2:first-of-type {
   flex-shrink: 0;
 }
 
+.setting-hint {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin: 2px 0 4px 120px;
+}
+
 .checkbox-row {
   margin-bottom: 2px;
 }
@@ -145,7 +151,8 @@ h2:first-of-type {
 
 input[type="text"],
 input[type="email"],
-input[type="number"] {
+input[type="number"],
+select {
   font: inherit;
   padding: 3px 6px;
   border: 1px solid var(--input-border);
@@ -154,7 +161,8 @@ input[type="number"] {
   color: var(--text);
 }
 
-input:focus {
+input:focus,
+select:focus {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
   border-color: transparent;

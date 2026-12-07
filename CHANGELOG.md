@@ -4,6 +4,32 @@ Notable changes to Whorl, newest first.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- Contacts from the [CardBook](https://addons.thunderbird.net/thunderbird/addon/cardbook/) add-on are suggested when it is installed. A new setting turns this off.
+- Mentioned contacts can go to Cc or Bcc as well as To, or be only mentioned. Four actions at the bottom of the suggestion list show their shortcuts and can be clicked: Enter mentions the contact and adds it to the default field, Shift+Enter to the other of To and Cc, Ctrl+Enter only mentions it, and Ctrl+Shift+Enter adds it to Bcc (Command instead of Ctrl on macOS). The setting "Enter adds to" picks the default: To, Cc or nothing. It replaces the "Automatically add mentioned contacts to the To field" checkbox, and switching that off before carries over as "Nothing (mention only)".
+- With Alt, the To, Cc and Bcc shortcuts add the contact without the mention and remove the typed `@query`, which adds a recipient without leaving the message body. Holding Alt switches the list's labels to this.
+- Tab or Shift+Tab moves between the contacts and the actions; among the actions the arrow keys choose one and Enter does it, so no key combination is needed.
+- While Ctrl or Shift is held, the actions it leads to are highlighted, with the held keys in bold in their shortcuts, so the outcome shows before Enter is pressed.
+- Unit tests for the contact helpers and the background script, run by a GitHub Actions workflow.
+
+### Changed
+
+- Tab no longer picks a contact; Enter or a click does.
+- A contact who is already a recipient moves to the field just chosen.
+- Every address of a contact is suggested, not only the first two, and the search ignores diacritics: `@ruz` finds Růžička. Each word of the query has to match (`@jan nov`), and matches at the start of a word come first. The blocklist ignores diacritics too.
+- The XPI build is reproducible: `scripts/package.sh` and `scripts/package.ps1` run one Python script, `scripts/package.py`, which gives a byte-identical XPI for the same source on every platform, so a release can be checked against its tag. Building needs Python 3.8 or later. CI builds on Linux and Windows and compares the two.
+
+### Fixed
+
+- A contact named "Last, First", or with dots, parentheses or quotes in the name, was added to the To field as two broken recipients. Display names are now quoted where needed.
+- Addresses in vCard properties with a group prefix (`item1.EMAIL`, as Google and Apple contacts write them), names in `FN` with parameters, folded lines and escaped characters were missed or garbled. Contacts without `FN` take their name from `N` or `ORG`.
+- A bare trigger character listed no address book contacts.
+- The contact under the mouse pointer was highlighted as well as the one chosen with the arrow keys, so a pointer resting over the list left a second contact highlighted. Only the chosen one is highlighted now, and the list opening or changing under a pointer at rest no longer moves the choice to it.
+- Each letter typed after `@` starts its own contact lookup, and with a slow address book a late answer could replace a newer one, or reopen the list after the contact had been picked or the `@query` deleted; that list then reacted to nothing until the window was closed. Only the answer to the latest lookup counts now.
+
 ## 1.0.11 (November 22, 2026)
 
 ### Fixed
