@@ -35,7 +35,8 @@ You'll need:
 - **Thunderbird 128 or later** - The extension uses Manifest V3 features that require this version
 - **Git** - For cloning and version control
 - **A text editor** - Any editor works, but one with JavaScript support is helpful
-- **PowerShell (Windows) or Bash (macOS/Linux)** - For running the build scripts
+- **PowerShell (Windows) or a POSIX shell (macOS/Linux)** - For running the build scripts
+- **Python 3.8 or later** - The build scripts run `scripts/package.py`, which needs nothing outside the standard library
 
 ### Getting the Code
 
@@ -60,7 +61,7 @@ Before you can install the extension in Thunderbird, you need to package it as a
 ./scripts/package.sh
 ```
 
-This creates a `whorl.xpi` file in the `dist/` directory.
+This creates `dist/whorl-<version>.xpi` and prints its SHA-256. The build is reproducible: the same source gives the same bytes on every platform. When you add a file to `src/`, add it to `FILES` in `scripts/package.py` too; the build stops if the list and `src/` disagree.
 
 ### Installing in Thunderbird
 

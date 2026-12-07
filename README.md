@@ -65,7 +65,7 @@ To open the settings, find Whorl in Add-ons and Themes and click Options, or rig
 ## Files
 
 - `src/` is the extension itself. `background.js` searches contacts and handles recipients, `compose-script.js` runs the dropdown and inserts mentions, `compose-styles.css` styles mentions, and `options.html`, `options.js` and `options.css` are the settings page.
-- `scripts/` has `package.sh` and `package.ps1` to build the XPI, `release.sh` and `release.ps1` to tag a release, and `resize-icons.ps1` to make the 16 and 32 px icons from the 96 px one.
+- `scripts/` has `package.py` to build the XPI, run by `package.sh` and `package.ps1`, `release.sh` and `release.ps1` to tag a release, and `resize-icons.ps1` to make the 16 and 32 px icons from the 96 px one.
 - `dist/` is where built XPI files go.
 
 ## Permissions
@@ -85,7 +85,23 @@ To open the settings, find Whorl in Add-ons and Themes and click Options, or rig
 .\scripts\package.ps1
 ```
 
-The XPI goes in `dist/`.
+The XPI goes in `dist/`. Building needs Python 3.8 or later, standard library only.
+
+The build is reproducible: the same source gives a byte-identical XPI on Linux,
+macOS and Windows. `scripts/package.py` stores the files of `src/` uncompressed,
+in a fixed order, with fixed permissions and with the date of the version from
+`CHANGELOG.md` (1980-01-01 for a version without a dated heading), and
+`.gitattributes` keeps LF line endings in every checkout. CI builds on Linux and
+on Windows and fails if the two XPIs differ.
+
+To check that a released XPI was built from the tagged source (releases made
+after this change), build the tag and compare the hashes:
+
+```bash
+git checkout X.Y.Z
+./scripts/package.sh                   # prints the SHA-256 of the XPI it built
+sha256sum ~/Downloads/whorl-X.Y.Z.xpi  # the release asset
+```
 
 ## Releasing
 

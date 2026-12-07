@@ -1,0 +1,7 @@
+# Text is committed and checked out with LF everywhere. scripts/package.py
+# packs the files of src/ as they are on disk, so a CRLF checkout
+# (core.autocrlf on Windows) would change the XPI; it refuses a CR in a text
+# file rather than pack it.
+* text=auto eol=lf
+*.png binary
+*.gif binary
