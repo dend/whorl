@@ -4,6 +4,25 @@ Notable changes to Whorl, newest first.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- Contacts from the [CardBook](https://addons.thunderbird.net/thunderbird/addon/cardbook/) add-on are suggested when it is installed. A new setting turns this off.
+- Mentioned contacts can go to Cc as well as To. The setting "Add mentions to" picks To, Cc or neither as the default, the suggestion list switches between them for the message you are writing, and Shift+Enter, Shift+Tab or Shift+click uses the other field once. It replaces the "Automatically add mentioned contacts to the To field" checkbox, and switching that off before carries over as "Don't add them".
+- Unit tests for the contact helpers and the background script, run by a GitHub Actions workflow.
+
+### Changed
+
+- Every address of a contact is suggested, not only the first two, and the search ignores diacritics: `@ruz` finds Růžička. Each word of the query has to match (`@jan nov`), and matches at the start of a word come first. The blocklist ignores diacritics too.
+- The XPI build is reproducible: `scripts/package.sh` and `scripts/package.ps1` run one Python script, `scripts/package.py`, which gives a byte-identical XPI for the same source on every platform, so a release can be checked against its tag. Building needs Python 3.8 or later. CI builds on Linux and Windows and compares the two.
+
+### Fixed
+
+- A contact named "Last, First", or with dots, parentheses or quotes in the name, was added to the To field as two broken recipients. Display names are now quoted where needed.
+- Addresses in vCard properties with a group prefix (`item1.EMAIL`, as Google and Apple contacts write them), names in `FN` with parameters, folded lines and escaped characters were missed or garbled. Contacts without `FN` take their name from `N` or `ORG`.
+- A bare trigger character listed no address book contacts.
+
 ## 1.0.11 (November 22, 2026)
 
 ### Fixed
