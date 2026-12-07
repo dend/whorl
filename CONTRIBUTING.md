@@ -99,7 +99,15 @@ When making changes:
 
 ### Testing Your Changes
 
-Before submitting, verify your changes work correctly:
+Run the unit tests first. They need Node.js 26 and nothing else, and run on every push and pull request as well:
+
+```bash
+node --test "tests/*.test.js"
+```
+
+`src/contacts.js` holds the helpers that parse and match contacts. It must not use `browser.*`, so the tests can load it directly. The tests for `src/background.js` run it against `tests/fake-browser.js`, a minimal fake of the Thunderbird API; when the background script starts using another API, extend the fake.
+
+Then verify your changes in Thunderbird:
 
 - **Theme support**: Test in both light and dark Thunderbird themes
 - **Settings persistence**: Change settings, restart Thunderbird, confirm they persist

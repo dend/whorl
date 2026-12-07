@@ -42,6 +42,7 @@ FILES = [
     "background.js",
     "compose-script.js",
     "compose-styles.css",
+    "contacts.js",
     "icon-16.png",
     "icon-32.png",
     "icon-48.png",
